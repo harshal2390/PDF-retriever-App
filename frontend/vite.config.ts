@@ -1,16 +1,15 @@
-import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+// Vite dev server + build. No proxy: axios calls the API's full address
+// (VITE_API_BASE_URL) and the backend allows this origin with CORS.
+import tailwindcss from '@tailwindcss/vite';
+import react from '@vitejs/plugin-react';
+import { fileURLToPath } from 'node:url';
+import { defineConfig } from 'vite';
 
-// https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
-  server: {
-    port: 5173,
-    proxy: {
-      '/api': {
-        target: 'http://127.0.0.1:8000',
-        changeOrigin: true,
-      },
-    },
+  plugins: [react(), tailwindcss()],
+  resolve: {
+    // "@/..." = src/... (same alias as tsconfig.app.json)
+    alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
-})
+  server: { port: 5173, strictPort: true },
+});

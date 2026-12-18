@@ -1,0 +1,280 @@
+# DocuMind AI — Product Spec
+
+> Version 1.0 (2026-12-18). Decisions behind this spec are in `docs/decisions.md` (D-numbers). Step-by-step flows are in `docs/flow.md`.
+
+## 1. What it is
+
+DocuMind AI lets a user create chats, upload documents into a chat, and ask questions about them. Every answer is grounded in that chat's documents (and, if the user turns it on, the web) and cites its sources as `[1] [2]`, pointing to the document, page or section, and passage. The user can open the original file to check.
+
+Core idea: **upload → index → ask → answer with verifiable citations.**
+
+## 2. Users
+
+- One role: **user**. A user sees only their own chats, documents and messages.
+- No admin panel, teams or sharing.
+
+## 3. Features (v1)
+
+### 3.1 Account
+
+- Sign up with name, email, password (8–72 characters). Signing up also logs you in.
+- Log in, log out. Logout removes the token in the browser (D-004).
+- The login error is always "Invalid email or password".
+
+### 3.2 Chats
+
+- Create, rename, delete a chat. Deleting a chat deletes its documents (files and chunks) and messages.
+- Sidebar: one flat list of chats, most recently active first.
+- A new chat is titled "New chat" until the first answer gives it a short automatic title (3–5 words).
+
+### 3.3 Documents (belong to one chat, D-001)
+
+- Upload into the open chat: **PDF, DOCX, Markdown (.md), plain text (.txt)** (D-008).
+- Limits: **20 MB** per file, **300 pages** per PDF, **20 documents** per chat. Several files can be picked at once; each is uploaded on its own.
+- Each document shows a status: `pending_upload` → `processing` → `ready` or `failed` (with a reason). The chat updates the status by itself until all are finished.
+- Scanned PDFs (no text layer) and images are not supported: they fail with "No text found. Scanned files aren't supported."
+- Open the original file: PDFs open in a new tab at the cited page; DOCX/MD/TXT download.
+- Delete a document (removes the file and its chunks).
+
+### 3.4 Asking questions
+
+- Type a question → the answer **streams** in, token by token.
+- Answers cite sources as `[1]`, `[2]`. Clicking a citation opens the sources panel at that source: document name, page (PDF) or section heading, the passage, and a button to open the original file. Web sources show title + link.
+- **Web search toggle** in the composer, **off by default**, sent with each question.
+- **Model picker** in the composer and in Settings: a fixed list of Groq models from the server config. The choice is remembered in the browser and sent with each question.
+- Stop button: cancels the answer; the part already written is kept.
+- Follow-up questions work: the last 6 messages are sent to the model as history.
+- If the documents (and web, when on) don't contain the answer, the assistant says so instead of guessing.
+- Asking is possible once at least one document is `ready`, or with web search on.
+
+### 3.5 Dashboard
+
+- Counts: chats, documents, pages indexed.
+- 5 most recent chats and 5 most recent documents (each links to its chat).
+
+### 3.6 Settings
+
+- Default model, theme (light / dark / system). Both are stored in the browser only.
+
+### 3.7 Quick search
+
+- `Ctrl/Cmd + K`: filter chats by title and jump to one; quick actions (new chat, toggle theme). Runs in the browser on the chat list (no extra endpoint).
+
+## 4. Out of scope (v1)
+
+- OCR, images, scanned PDFs, PPTX/XLSX and other file types.
+- A library of documents shared between chats (a file belongs to one chat).
+- Archiving chats.
+- Forgot password, email verification, refresh tokens, "log out of all devices".
+- Sharing, teams, admin, billing.
+- A separate job queue / worker process (D-007).
+- Rate limiting per user (Groq's own limits apply; the user gets a clear message).
+
+## 5. RAG pipeline
+
+### 5.1 Indexing (after upload, in the background, D-007)
+
+1. Download the file from Supabase Storage. Check it is really the claimed type (first bytes: `%PDF`, DOCX zip header; MD/TXT must decode as UTF-8) and within the size limit.
+2. Parse with **Docling** (OCR off) into a structured document (D-008).
+3. Split with Docling's **HybridChunker**: chunks follow headings and paragraphs and stay under the embedding model's token limit. Each chunk keeps its page number (PDF) and heading path ("Installation > Windows").
+4. Embed all chunks with **Qwen3-Embedding-0.6B** (1024 numbers each), in batches (D-009).
+5. In one transaction: delete any old chunks of this document, insert the new ones, set `status = ready`, `page_count`, `chunk_count`.
+6. On any error: `status = failed` + a readable `error_message`.
+
+### 5.2 Answering (per question, D-010, D-011)
+
+1. Save the user's message.
+2. Embed the question (with Qwen's query instruction).
+3. **Hybrid search** inside this chat's ready documents: top 20 by vector similarity (pgvector, cosine) + top 20 by keywords (Postgres full-text), merged with **Reciprocal Rank Fusion**.
+4. **Rerank** the merged candidates with a cross-encoder; keep the best **6**.
+5. If web search is on: add 3 web results (DuckDuckGo).
+6. Build the prompt: system rules + numbered sources + last 6 messages + question.
+7. Stream the answer from Groq to the browser (Server-Sent Events).
+8. Save the assistant message with its sources. On the first answer, generate the chat title.
+
+**SSE events:** `sources` → `token` (many) → `done` → `title` (first answer only). On failure: `error`.
+
+**Speed target:** first token in about 2 seconds on a laptop CPU. The models load once at startup; the reranker is small (D-010). Measured in Slice 4.
+
+## 6. Database (PostgreSQL + pgvector, D-003)
+
+5 tables. Ids are UUIDs, times are `timestamptz` (UTC).
+
+### users
+| column | type | notes |
+|---|---|---|
+| id | uuid PK | |
+| name | text | |
+| email | text, unique | stored lower-case |
+| password_hash | text | Argon2id |
+| created_at, updated_at | timestamptz | |
+
+### chats
+| column | type | notes |
+|---|---|---|
+| id | uuid PK | |
+| user_id | uuid FK → users, cascade | |
+| title | text | default "New chat" |
+| created_at | timestamptz | |
+| updated_at | timestamptz | moves on every new message (sidebar order) |
+
+### documents
+| column | type | notes |
+|---|---|---|
+| id | uuid PK | |
+| chat_id | uuid FK → chats, cascade | the chat it belongs to |
+| user_id | uuid FK → users, cascade | owner; makes ownership checks and dashboard counts one simple query |
+| filename | text | original name, shown in the UI |
+| file_type | text | `pdf` / `docx` / `md` / `txt` (check constraint) |
+| size_bytes | int | |
+| storage_path | text, unique | `{user_id}/{chat_id}/{document_id}.{ext}` — never the user's filename |
+| status | text | `pending_upload` / `processing` / `ready` / `failed` (check constraint) |
+| error_message | text, null | |
+| page_count | int, null | PDFs only |
+| chunk_count | int | default 0 |
+| created_at, updated_at | timestamptz | |
+
+### document_chunks
+| column | type | notes |
+|---|---|---|
+| id | uuid PK | |
+| document_id | uuid FK → documents, cascade | |
+| chunk_index | int | order in the document |
+| content | text | |
+| heading | text, null | section path, for citations |
+| page_number | int, null | PDFs only |
+| embedding | vector(1024) | HNSW index, cosine |
+| search_vector | tsvector, generated from `content` (`simple` config) | GIN index, keyword search |
+
+### messages
+| column | type | notes |
+|---|---|---|
+| id | uuid PK | |
+| chat_id | uuid FK → chats, cascade | |
+| role | text | `user` / `assistant` (check constraint) |
+| content | text | |
+| sources | jsonb | citations shown with the answer (a snapshot; stays readable if the document is deleted). `[]` for user messages |
+| created_at | timestamptz | |
+
+Relations: `users 1─* chats 1─* documents 1─* document_chunks`, `chats 1─* messages`.
+
+## 7. API (`/api`, JSON, D-014)
+
+Auth: `Authorization: Bearer <JWT>` on every route except `health`, `register`, `login`. A resource of another user answers **404**.
+
+| # | Method | Path | Success | What |
+|---|---|---|---|---|
+| 1 | GET | /health | 200 | API + database status |
+| 2 | POST | /auth/register | 201 | create account → `{token, user}` |
+| 3 | POST | /auth/login | 200 | `{token, user}` |
+| 4 | GET | /auth/me | 200 | current user |
+| 5 | GET | /dashboard | 200 | counts + recent chats + recent documents |
+| 6 | GET | /chats | 200 | my chats (newest activity first) |
+| 7 | POST | /chats | 201 | create a chat |
+| 8 | GET | /chats/{id} | 200 | the chat + its documents + messages (also used to poll document status) |
+| 9 | PATCH | /chats/{id} | 200 | rename |
+| 10 | DELETE | /chats/{id} | 204 | delete with documents, files, messages |
+| 11 | POST | /chats/{id}/documents | 201 | `{filename, file_type, size_bytes}` → document row + signed upload URL |
+| 12 | POST | /documents/{id}/complete | 202 | file is uploaded → check it, start indexing |
+| 13 | GET | /documents/{id}/view-url | 200 | short-lived signed URL to open the original |
+| 14 | DELETE | /documents/{id} | 204 | delete file + chunks |
+| 15 | POST | /chats/{id}/messages | 200 (SSE) | `{question, model, web_search}` → streamed answer |
+
+## 8. Errors and status codes (D-014)
+
+Every error body: `{"detail": "Readable message"}`; validation errors add `"fields": {"email": "Enter a valid email"}`. The frontend shows `detail` in a toast, and `fields` under the inputs.
+
+| Code | When |
+|---|---|
+| 400 | Rule broken: chat already has 20 documents, nothing to search (no ready document and web off), file not uploaded yet |
+| 401 | Missing, invalid or expired token → frontend logs out and goes to /login |
+| 404 | Not found, or belongs to someone else |
+| 409 | Email already registered; document not in the right status for this action |
+| 413 | File too large |
+| 415 | File type not supported, or the content doesn't match the type |
+| 422 | Request body invalid (field errors) |
+| 429 | The AI provider's rate limit was hit ("The AI service is busy, try again in a minute") |
+| 502 | Groq or Supabase failed |
+| 500 | Unexpected error: generic message to the user, details only in the server log |
+
+During a stream the status is already 200, so failures arrive as an `error` event and are shown as a toast.
+
+## 9. Security
+
+- Passwords: Argon2id. Same "Invalid email or password" for unknown email and wrong password.
+- JWT: HS256, contains only the user id (`sub`) and expiry (1 day). Secret from `.env`, at least 32 characters; the app refuses to start without it.
+- `get_current_user` loads the user from the DB on every request (a deleted user is blocked at once).
+- Every query is scoped to the current user; others' resources answer 404.
+- CORS: only the frontend origin from `.env`.
+- Storage: private bucket. Only the backend holds the Supabase service key. Upload URLs are for one exact path; view URLs expire after 5 minutes.
+- After upload, the backend checks the real file (type from first bytes, real size) before indexing. Storage paths are built from ids, never from filenames.
+- Model output is rendered as Markdown **without raw HTML** (no `dangerouslySetInnerHTML`).
+- Document and web text are treated as data: the system prompt tells the model never to follow instructions found inside sources.
+- Secrets live only in `.env` (gitignored); `.env.example` lists the names.
+
+## 10. Pages
+
+| Route | Page | Access |
+|---|---|---|
+| /login, /register | auth | logged out only |
+| / | Dashboard | logged in |
+| /chats/:chatId | chat: messages, composer, documents + sources panel | logged in |
+| /settings | default model, theme | logged in |
+| * | Not found | all |
+
+"New chat" creates a chat and navigates to `/chats/:chatId`.
+
+## 11. Tech stack
+
+- **Backend:** Python 3.12, uv, FastAPI (async), SQLAlchemy 2.0 async + asyncpg, Alembic, pydantic-settings, PyJWT, pwdlib (Argon2), Supabase Python client (storage), Docling, LangChain (Groq chat model, HuggingFace embeddings, prompts), sentence-transformers (embeddings + reranker), ddgs (web search). Tests: pytest + httpx; lint/format: ruff.
+- **Frontend:** React 19 + TypeScript + Vite, react-router, Redux Toolkit + RTK Query, Tailwind CSS 4 + shadcn/ui, react-hook-form, sonner, react-markdown, axios (one instance; RTK Query uses it through `axiosBaseQuery`). The answer stream uses `fetch` (it can read the stream as it arrives and send the Bearer header; `EventSource` can't send headers).
+- **Services:** PostgreSQL 18 + pgvector, Supabase Storage, Groq API.
+- **Hosting:** decided later (D-015).
+
+## 12. Backend structure (D-005)
+
+```
+backend/
+  pyproject.toml  uv.lock  .env.example  alembic.ini
+  alembic/                 # migrations
+  app/
+    main.py                # create app: CORS, error handlers, routers, load models at startup
+    core/
+      config.py            # Settings from .env
+      database.py          # async engine, session, Base, get_db
+      security.py          # hash/verify password, create/decode JWT
+      errors.py            # AppError + handlers → {"detail", "fields"}
+      storage.py           # Supabase: signed upload/view URLs, download, delete
+    auth/                  # models.py (User), schemas.py, service.py, router.py, dependencies.py (get_current_user)
+    chats/                 # models.py (Chat, Message), schemas.py, service.py, router.py
+    documents/             # models.py (Document, DocumentChunk), schemas.py, service.py, router.py, ingest.py
+    dashboard/             # schemas.py, service.py, router.py
+    rag/
+      embeddings.py        # Qwen3 embedding model
+      retriever.py         # hybrid search (SQL + RRF) + rerank
+      generator.py         # Groq via LangChain: prompt, stream, title
+      web_search.py
+  tests/                   # conftest.py, test_<feature>.py (LLM, embeddings, storage mocked)
+  scripts/
+    seed.py                # test user
+    eval_retrieval.py      # retrieval quality check (Slice 5)
+```
+
+Layering: `router.py` (HTTP only) → `service.py` (logic + DB) → `models.py`. Routers never hold logic; services never touch `Request`/`Response`.
+
+## 13. Frontend structure
+
+```
+frontend/src/
+  main.tsx
+  app/         store.ts  api.ts (baseApi + axiosBaseQuery, 401 → logout)  router.tsx (routes + guards)
+  lib/         axios.ts (axios instance, token helpers, toApiError)  utils.ts
+  features/
+    auth/        LoginPage.tsx  RegisterPage.tsx  authApi.ts  authSlice.ts
+    chats/       ChatPage.tsx  MessageList.tsx  Composer.tsx  SourcesPanel.tsx  chatsApi.ts
+    documents/   DocumentsPanel.tsx  UploadButton.tsx  documentsApi.ts
+    dashboard/   DashboardPage.tsx  dashboardApi.ts
+    settings/    SettingsPage.tsx
+  components/  AppLayout.tsx  Sidebar.tsx  CommandPalette.tsx  NotFoundPage.tsx  ui/ (shadcn)
+  styles/index.css
+```
