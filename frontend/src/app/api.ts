@@ -31,6 +31,7 @@ const axiosBaseQuery: BaseQueryFn<AxiosRequestConfig, unknown, ApiError> = async
 export const baseApi = createApi({
   reducerPath: 'api',
   baseQuery: axiosBaseQuery,
-  tagTypes: ['Me'],
+  // 'ChatList' = the sidebar list; 'Chat' (by id) = one chat page with its documents.
+  tagTypes: ['Me', 'ChatList', 'Chat'],
   endpoints: () => ({}),
 });

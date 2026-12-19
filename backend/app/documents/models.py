@@ -17,9 +17,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, TimestampMixin
 
-# Qwen3-Embedding-0.6B outputs 1024 numbers per text (D-009). Changing the
+# bge-base-en-v1.5 outputs 768 numbers per text (D-022). Changing the
 # embedding model means a migration + re-embedding every chunk.
-EMBEDDING_DIMENSIONS = 1024
+EMBEDDING_DIMENSIONS = 768
 
 
 class Document(TimestampMixin, Base):

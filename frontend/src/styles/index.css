@@ -112,3 +112,10 @@
     @apply font-sans;
   }
 }
+
+/* Smooth scrolling for the landing page's in-page links (#how-it-works, #faq). */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}

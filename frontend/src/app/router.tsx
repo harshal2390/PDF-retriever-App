@@ -7,7 +7,9 @@ import AuthLayout from '@/features/auth/AuthLayout';
 import { selectIsLoggedIn } from '@/features/auth/authSlice';
 import LoginPage from '@/features/auth/LoginPage';
 import RegisterPage from '@/features/auth/RegisterPage';
+import ChatPage from '@/features/chats/ChatPage';
 import DashboardPage from '@/features/dashboard/DashboardPage';
+import LandingPage from '@/features/landing/LandingPage';
 import SettingsPage from '@/features/settings/SettingsPage';
 import { useAppSelector } from './store';
 
@@ -48,7 +50,7 @@ function GuestRoute() {
   const location = useLocation();
   const from = (location.state as { from?: string } | null)?.from;
 
-  return isLoggedIn ? <Navigate to={from ?? '/'} replace /> : <Outlet />;
+  return isLoggedIn ? <Navigate to={from ?? '/dashboard'} replace /> : <Outlet />;
 }
 
 function NotFoundPage() {
@@ -65,6 +67,7 @@ function NotFoundPage() {
 }
 
 export const router = createBrowserRouter([
+  { path: '/', element: <LandingPage /> },
   {
     element: <GuestRoute />,
     children: [
@@ -83,7 +86,8 @@ export const router = createBrowserRouter([
       {
         element: <AppLayout />,
         children: [
-          { path: '/', element: <DashboardPage /> },
+          { path: '/dashboard', element: <DashboardPage /> },
+          { path: '/chats/:chatId', element: <ChatPage /> },
           { path: '/settings', element: <SettingsPage /> },
         ],
       },

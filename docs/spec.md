@@ -30,7 +30,7 @@ Core idea: **upload → index → ask → answer with verifiable citations.**
 ### 3.3 Documents (belong to one chat, D-001)
 
 - Upload into the open chat: **PDF, DOCX, Markdown (.md), plain text (.txt)** (D-008).
-- Limits: **20 MB** per file, **300 pages** per PDF, **20 documents** per chat. Several files can be picked at once; each is uploaded on its own.
+- Limits: **20 MB** per file, **200 pages** per PDF, **800 chunks** per document (about 200 dense pages; Word/Markdown/text have no pages), **20 documents** per chat. Several files can be picked at once; each is uploaded on its own.
 - Each document shows a status: `pending_upload` → `processing` → `ready` or `failed` (with a reason). The chat updates the status by itself until all are finished.
 - Scanned PDFs (no text layer) and images are not supported: they fail with "No text found. Scanned files aren't supported."
 - Open the original file: PDFs open in a new tab at the cited page; DOCX/MD/TXT download.
@@ -77,14 +77,14 @@ Core idea: **upload → index → ask → answer with verifiable citations.**
 1. Download the file from Supabase Storage. Check it is really the claimed type (first bytes: `%PDF`, DOCX zip header; MD/TXT must decode as UTF-8) and within the size limit.
 2. Parse with **Docling** (OCR off) into a structured document (D-008).
 3. Split with Docling's **HybridChunker**: chunks follow headings and paragraphs and stay under the embedding model's token limit. Each chunk keeps its page number (PDF) and heading path ("Installation > Windows").
-4. Embed all chunks with **Qwen3-Embedding-0.6B** (1024 numbers each), in batches (D-009).
-5. In one transaction: delete any old chunks of this document, insert the new ones, set `status = ready`, `page_count`, `chunk_count`.
+4. Embed all chunks with **bge-base-en-v1.5** (768 numbers each), in batches (D-022).
+5. In one transaction: insert the chunks, set `status = ready`, `page_count`, `chunk_count`.
 6. On any error: `status = failed` + a readable `error_message`.
 
 ### 5.2 Answering (per question, D-010, D-011)
 
 1. Save the user's message.
-2. Embed the question (with Qwen's query instruction).
+2. Embed the question (with bge's query instruction).
 3. **Hybrid search** inside this chat's ready documents: top 20 by vector similarity (pgvector, cosine) + top 20 by keywords (Postgres full-text), merged with **Reciprocal Rank Fusion**.
 4. **Rerank** the merged candidates with a cross-encoder; keep the best **6**.
 5. If web search is on: add 3 web results (DuckDuckGo).
@@ -143,7 +143,7 @@ Core idea: **upload → index → ask → answer with verifiable citations.**
 | content | text | |
 | heading | text, null | section path, for citations |
 | page_number | int, null | PDFs only |
-| embedding | vector(1024) | HNSW index, cosine |
+| embedding | vector(768) | HNSW index, cosine |
 | search_vector | tsvector, generated from `content` (`simple` config) | GIN index, keyword search |
 
 ### messages
@@ -174,7 +174,7 @@ Auth: `Authorization: Bearer <JWT>` on every route except `health`, `register`, 
 | 8 | GET | /chats/{id} | 200 | the chat + its documents + messages (also used to poll document status) |
 | 9 | PATCH | /chats/{id} | 200 | rename |
 | 10 | DELETE | /chats/{id} | 204 | delete with documents, files, messages |
-| 11 | POST | /chats/{id}/documents | 201 | `{filename, file_type, size_bytes}` → document row + signed upload URL |
+| 11 | POST | /chats/{id}/documents | 201 | `{filename, size_bytes}` → document row + signed upload URL (type from the extension) |
 | 12 | POST | /documents/{id}/complete | 202 | file is uploaded → check it, start indexing |
 | 13 | GET | /documents/{id}/view-url | 200 | short-lived signed URL to open the original |
 | 14 | DELETE | /documents/{id} | 204 | delete file + chunks |
@@ -216,8 +216,9 @@ During a stream the status is already 200, so failures arrive as an `error` even
 
 | Route | Page | Access |
 |---|---|---|
+| / | Landing page (product, how it works, features, FAQ) | all; shows "Go to dashboard" when logged in |
 | /login, /register | auth | logged out only |
-| / | Dashboard | logged in |
+| /dashboard | Dashboard | logged in |
 | /chats/:chatId | chat: messages, composer, documents + sources panel | logged in |
 | /settings | default model, theme | logged in |
 | * | Not found | all |
@@ -226,7 +227,7 @@ During a stream the status is already 200, so failures arrive as an `error` even
 
 ## 11. Tech stack
 
-- **Backend:** Python 3.12, uv, FastAPI (async), SQLAlchemy 2.0 async + asyncpg, Alembic, pydantic-settings, PyJWT, pwdlib (Argon2), Supabase Python client (storage), Docling, LangChain (Groq chat model, HuggingFace embeddings, prompts), sentence-transformers (embeddings + reranker), ddgs (web search). Tests: pytest + httpx; lint/format: ruff.
+- **Backend:** Python 3.12, uv, FastAPI (async), SQLAlchemy 2.0 async + asyncpg, Alembic, pydantic-settings, PyJWT, pwdlib (Argon2), Supabase Python client (storage), Docling, LangChain (Groq chat model, prompts), sentence-transformers on CPU-only PyTorch (embeddings + reranker, D-021), ddgs (web search). Tests: pytest + httpx; lint/format: ruff.
 - **Frontend:** React 19 + TypeScript + Vite, react-router, Redux Toolkit + RTK Query, Tailwind CSS 4 + shadcn/ui, react-hook-form, sonner, react-markdown, axios (one instance; RTK Query uses it through `axiosBaseQuery`). The answer stream uses `fetch` (it can read the stream as it arrives and send the Bearer header; `EventSource` can't send headers).
 - **Services:** PostgreSQL 18 + pgvector, Supabase Storage, Groq API.
 - **Hosting:** decided later (D-015).
@@ -242,7 +243,6 @@ backend/
     core/
       config.py            # Settings from .env
       database.py          # async engine, session, Base, get_db
-      security.py          # hash/verify password, create/decode JWT
       errors.py            # AppError + handlers → {"detail", "fields"}
       storage.py           # Supabase: signed upload/view URLs, download, delete
     auth/                  # models.py (User), schemas.py, service.py, router.py, dependencies.py (get_current_user)
@@ -250,14 +250,14 @@ backend/
     documents/             # models.py (Document, DocumentChunk), schemas.py, service.py, router.py, ingest.py
     dashboard/             # schemas.py, service.py, router.py
     rag/
-      embeddings.py        # Qwen3 embedding model
+      embeddings.py        # embedding model (bge-base-en-v1.5)
       retriever.py         # hybrid search (SQL + RRF) + rerank
       generator.py         # Groq via LangChain: prompt, stream, title
       web_search.py
   tests/                   # conftest.py, test_<feature>.py (LLM, embeddings, storage mocked)
   scripts/
     seed.py                # test user
-    eval_retrieval.py      # retrieval quality check (Slice 5)
+    eval_retrieval.py      # retrieval quality check (Slice 4)
 ```
 
 Layering: `router.py` (HTTP only) → `service.py` (logic + DB) → `models.py`. Routers never hold logic; services never touch `Request`/`Response`.
@@ -271,10 +271,11 @@ frontend/src/
   lib/         axios.ts (axios instance, token helpers, toApiError)  utils.ts
   features/
     auth/        LoginPage.tsx  RegisterPage.tsx  authApi.ts  authSlice.ts
-    chats/       ChatPage.tsx  MessageList.tsx  Composer.tsx  SourcesPanel.tsx  chatsApi.ts
-    documents/   DocumentsPanel.tsx  UploadButton.tsx  documentsApi.ts
+    chats/       ChatPage.tsx  ChatList.tsx (sidebar)  MessageList.tsx  Composer.tsx  SourcesPanel.tsx  chatsApi.ts
+    documents/   DocumentsPanel.tsx (upload, status, open, delete)  documentsApi.ts
+    landing/     LandingPage.tsx
     dashboard/   DashboardPage.tsx  dashboardApi.ts
     settings/    SettingsPage.tsx
-  components/  AppLayout.tsx  Sidebar.tsx  CommandPalette.tsx  NotFoundPage.tsx  ui/ (shadcn)
+  components/  AppLayout.tsx (collapsible sidebar)  shared.tsx (Logo, ThemeToggle)  CommandPalette.tsx  ui/ (shadcn)
   styles/index.css
 ```

@@ -27,6 +27,19 @@ class Settings(BaseSettings):
 
     groq_api_key: str = ""
 
+    # Supabase Storage (D-006). The secret key bypasses storage rules, so it stays
+    # on the server; the browser only ever gets short-lived signed URLs.
+    supabase_url: str
+    supabase_service_key: str
+    supabase_bucket: str = "documents"
+
+    # Upload limits (spec 3.3). Word/Markdown/text files have no pages, so every file is
+    # also capped by chunk count: 800 chunks is roughly 200 dense pages.
+    max_upload_mb: int = 20
+    max_documents_per_chat: int = 20
+    max_pdf_pages: int = 200
+    max_chunks_per_document: int = 800
+
 
 @lru_cache
 def get_settings() -> Settings:

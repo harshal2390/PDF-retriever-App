@@ -72,7 +72,7 @@ Format: problem, options, chosen, why, tradeoff, revisit if. Newest at the botto
 - Tradeoff I accept: Larger install (it uses torch) and slower than plain text extraction; OCR off keeps it reasonable.
 - Revisit if: OCR or images come into scope.
 
-## D-009: Embeddings — Qwen3-Embedding-0.6B, local (2026-12-18)
+## D-009: Embeddings — Qwen3-Embedding-0.6B, local (2026-12-18) — replaced by D-022
 
 - Options: A) all-MiniLM-L6-v2 (old, 384 dims, 256-token limit, English) / B) Qwen3-Embedding-0.6B local / C) Gemini embedding API (free tier limits, free-tier data may be used by Google)
 - Chosen: **B**. 1024 dimensions, run with sentence-transformers through LangChain's HuggingFace embeddings. Questions use Qwen's query instruction; chunks are embedded without it. Loaded once at startup.
@@ -141,3 +141,42 @@ Format: problem, options, chosen, why, tradeoff, revisit if. Newest at the botto
   - Forms use react-hook-form's built-in rules (no zod). Pages are default exports. Prettier: semicolons, single quotes.
   - No Vite proxy: the browser calls `VITE_API_BASE_URL` (default `http://localhost:8000/api`) and FastAPI's CORS allows only `FRONTEND_URL`. Dev works the same way as a deployed frontend and backend on two addresses.
 - Tradeoff I accept: CORS must list every frontend address (dev and live).
+
+## D-020: Public landing page at `/`, dashboard at `/dashboard`, collapsible sidebar (2026-12-18)
+
+- Problem: opening the app showed the login page straight away; there was no page that explains the product. On desktop the sidebar always took 256 px.
+- Chosen:
+  - `/` is a public landing page (hero with a product preview, how it works, features, retrieval pipeline, FAQ). Logged-in visitors see "Go to dashboard" instead of "Log in" / "Get started".
+  - The dashboard moves to `/dashboard`; login and register send the user there.
+  - The desktop sidebar collapses to icons with a lucide panel button; the choice is saved in localStorage (`documind.sidebarCollapsed`). Small screens keep the top bar.
+  - `Logo` and `ThemeToggle` live in `components/shared.tsx` because the landing page, auth pages and the sidebar all use them. The theme switch moved from the user menu to its own button.
+- Tradeoff I accept: the landing page is static marketing text that must be kept in step with the real features.
+
+## D-021: Slice 2 implementation choices (2026-12-18)
+
+- **Supabase:** the official `supabase` Python client (async). Its storage client pins `httpx<0.29`, so the dev pin moved to `httpx>=0.28.1` (test client only). Works with the new `sb_secret_` keys (checked live).
+- **Embeddings:** sentence-transformers directly instead of LangChain's wrapper (updates D-012): one less layer, and the Slice 3 reranker uses the same library. Qwen3 is loaded in **float32**: measured 2.3x faster than bfloat16 on our CPU (32 chunks: 45 s vs 107 s).
+- **PyTorch:** the CPU-only build from PyTorch's own index (`[tool.uv.sources]`), several GB smaller than the default GPU build.
+- **Chunking:** Docling HybridChunker with Qwen's tokenizer, `max_tokens=400` (question + chunk must fit the reranker's 512 tokens), `merge_peers=True`, no overlap; the heading path is embedded with the text (`contextualize`). `.txt` goes through Docling's Markdown reader.
+- **Indexing:** one document at a time (a lock around Docling + embedding) so two uploads don't fight for the CPU.
+- **Structure:** `rag/` is a shared engine (embeddings now; retriever, generator, web search in Slice 3) with no routes or tables. `ingest.py` stays in `documents/` because it writes the documents tables. `documents.service` may call `chats.service.get_chat` (one ownership rule); `chats` never imports `documents.service`.
+- **UI:** delete confirmations use shadcn `alert-dialog`. The chat list is `features/chats/ChatList.tsx` (used by `AppLayout`); the upload button lives inside `DocumentsPanel.tsx`.
+- Tradeoff I accept: Qwen on CPU embeds ~1.4 s per chunk on this laptop, so a 20-page PDF takes about 1.5 minutes to become ready (the app stays usable meanwhile).
+
+## D-022: Embeddings — bge-base-en-v1.5; 200-page limit (2026-12-19)
+
+- Problem: Qwen3-Embedding-0.6B took ~1.4 s per chunk on our CPU, so a 200-page PDF (~400 chunks) would need ~11 minutes of embedding.
+- Measured on our CPU (32 chunks; sanity check = 8 questions over 12 passages):
+
+  | Model | Per chunk | Load (cached) | Vector | Languages | Sanity |
+  |---|---|---|---|---|---|
+  | Qwen3-Embedding-0.6B | 1420 ms | ~8 s | 1024 | 100+ | – |
+  | **bge-base-en-v1.5** | 138 ms | 0.5 s | 768 | English | 8/8 |
+  | bge-small-en-v1.5 | 65 ms | 0.8 s | 384 | English | 8/8 |
+  | multilingual-e5-small | 79 ms | 3.8 s | 384 | ~100 | 6/8 |
+  | granite-embedding-small-english-r2 | 346 ms | – | 384 | English | 8/8 |
+
+- Chosen (replaces D-009 and the float32 note in D-021): **bge-base-en-v1.5**, 10x faster than Qwen, trained for retrieval, 512-token input (our chunks are ≤ 400). Matches the reranker (bge-reranker-base, English/Chinese). The reranker and keyword search make up most of the quality gap to Qwen. Migration `b7d2e5f8a913` changes the column to `vector(768)`.
+- Limits: **200 pages** per PDF (Docling checks before parsing) and **800 chunks** per document for every type, because Word/Markdown/text have no pages. A 21-page test PDF gave 40 chunks, so 200 pages ≈ 400 chunks.
+- Kept Docling for PDFs (Harshal's choice) over a fast text reader (pypdfium2, ~1 min for 200 pages): headings and tables in citations matter more than speed. Measured Docling at ~1.5–1.8 s per page on CPU (threads and the lighter egret layout model barely helped), so a 200-page PDF takes ~6 minutes to be ready, in the background.
+- Tradeoff I accept: English-first retrieval (other languages work worse). Revisit if users need other languages → multilingual model (e.g. EmbeddingGemma or back to Qwen3) + multilingual reranker.

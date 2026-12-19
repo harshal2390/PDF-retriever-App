@@ -1,23 +1,56 @@
-"""Builds the FastAPI app: CORS, error handlers, routers and the health check.
+"""Builds the FastAPI app: startup work, CORS, error handlers, routers and the health check.
 
 Run in development:  uv run fastapi dev app/main.py   (http://localhost:8000/docs)
 """
 
+import asyncio
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy import text
+from sqlalchemy import text, update
 
 from app.auth.router import router as auth_router
+from app.chats.router import router as chats_router
 from app.core.config import get_settings
-from app.core.database import DbSession
+from app.core.database import DbSession, SessionLocal
 from app.core.errors import register_error_handlers
+from app.documents.ingest import get_document_pipeline
+from app.documents.models import Document
+from app.documents.router import router as documents_router
+from app.rag.embeddings import get_embedding_model
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logger = logging.getLogger("documind")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Runs once before the first request (and the part after `yield` at shutdown)."""
+    # Load the models now, so the first upload doesn't wait for them. In a thread,
+    # because loading is blocking (and downloads the models on the very first run).
+    await asyncio.to_thread(get_embedding_model)
+    await asyncio.to_thread(get_document_pipeline)
+
+    # Background jobs live in this process, so a restart stops them half way. Their
+    # documents would show "processing" forever; mark them failed so the user can retry.
+    async with SessionLocal() as db:
+        result = await db.execute(
+            update(Document)
+            .where(Document.status == "processing")
+            .values(status="failed", error_message="Indexing was interrupted. Please upload the file again.")
+        )
+        await db.commit()
+        if result.rowcount:
+            logger.warning("Marked %d interrupted document(s) as failed", result.rowcount)
+    yield
+
 
 app = FastAPI(
+    lifespan=lifespan,
     title="DocuMind AI API",
     description="Chat with your documents: hybrid retrieval and answers with citations.",
     version="1.0.0",
@@ -34,6 +67,8 @@ app.add_middleware(
 
 register_error_handlers(app)
 app.include_router(auth_router)
+app.include_router(chats_router)
+app.include_router(documents_router)
 
 
 @app.get("/api/health", tags=["health"])

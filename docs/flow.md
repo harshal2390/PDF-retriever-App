@@ -17,7 +17,7 @@ Step-by-step flows of the main features. Spec: `docs/spec.md`. Decisions: `docs/
 ```
 Browser                       API                                Supabase Storage
   | POST /chats/{id}/documents  |                                       |
-  | {filename,type,size} ------>| check type, size, 20-doc limit         |
+  | {filename,size} ----------->| check type, size, 20-doc limit         |
   |                             | insert row (pending_upload)            |
   |                             | create signed upload URL ------------->|
   |<---- 201 {document, url} ---|                                       |
@@ -28,13 +28,17 @@ Browser                       API                                Supabase Storag
   | poll GET /chats/{id} every 2s while anything is processing           |
 ```
 
-Background task (`documents/ingest.py`):
-1. Download the file → Docling (OCR off) → HybridChunker → chunks with page / heading.
-2. Embed chunks in batches (Qwen3, in a thread so the server stays responsive).
-3. One transaction: delete old chunks, insert new ones, set `ready`, `page_count`, `chunk_count`.
-4. Error → `failed` + `error_message`. Server restart → stuck `processing` rows become `failed` at startup.
+The browser's PUT uses plain axios, not the app's `api` instance, so our JWT is never sent to Supabase. `complete` downloads the file once and hands its bytes to the background task.
 
-Wrong cases: too big → 413; wrong type → 415; content doesn't match the type → `failed` "File content doesn't match its type"; 21st document → 400; `complete` before the upload → 400.
+Background task (`documents/ingest.py`, one document at a time, in a worker thread):
+1. Docling (OCR off) → HybridChunker (≤ 400 tokens of the embedding model, never across a section, no overlap) → chunks with page / heading path.
+2. Embed "heading path + text" with bge-base-en-v1.5; store the plain text for display and keyword search.
+3. One transaction: insert the chunks, set `ready`, `page_count`, `chunk_count`.
+4. Error → `failed` + a readable `error_message` (too many pages, damaged file, no text found). Server restart → stuck `processing` rows become `failed` at startup.
+
+Too long (over 200 PDF pages, or over 800 chunks for any type) → `failed` "This document is too long", checked before embedding.
+
+Wrong cases: too big → 413; wrong extension → 415; real content doesn't match the type (first bytes, UTF-8 for text) → 415 and `failed`, the file is deleted; 21st document → 400; `complete` before the upload → 400; `complete` twice → 409.
 
 ## 3. Ask a question (D-010, D-011)
 
