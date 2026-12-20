@@ -32,7 +32,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Runs once before the first request (and the part after `yield` at shutdown)."""
     # Load the models now, so the first upload doesn't wait for them. In a thread,
     # because loading is blocking (and downloads the models on the very first run).
-    await asyncio.to_thread(get_embedding_model)
+    model = await asyncio.to_thread(get_embedding_model)
+    logger.info("Embedding model loaded on %s", model.device)  # cuda:0 on the laptop, cpu on the server
     await asyncio.to_thread(get_document_pipeline)
 
     # Background jobs live in this process, so a restart stops them half way. Their

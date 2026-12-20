@@ -3,7 +3,7 @@ import { MessageSquareText, Upload } from 'lucide-react';
 import { useGetMeQuery } from '@/features/auth/authApi';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 
-/** Home page. Counts and recent chats/documents arrive in Slice 4 (GET /api/dashboard). */
+/** Home page. Counts and recent chats/documents arrive in Slice 3 (GET /api/dashboard). */
 export default function DashboardPage() {
   const { data: user } = useGetMeQuery();
 

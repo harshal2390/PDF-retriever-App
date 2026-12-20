@@ -12,9 +12,10 @@ Why these settings (see docs/decisions.md):
 - No overlap: cuts fall at natural boundaries, and each chunk is embedded with its
   heading path in front ("Termination > Notice\n..."), which gives it context.
 
-Docling and the embedding model are CPU-heavy, so they run in a worker thread, one
-document at a time: the API stays responsive, and two big uploads don't fight for
-the CPU. If anything fails, the document becomes `failed` with a readable reason.
+Docling and the embedding model are heavy (on the GPU when there is one, else the CPU,
+D-023), so they run in a worker thread, one document at a time: the API stays
+responsive, and two big uploads don't fight for the CPU or the GPU's 4 GB of memory.
+If anything fails, the document becomes `failed` with a readable reason.
 """
 
 import asyncio
@@ -49,7 +50,8 @@ indexing_lock = threading.Lock()
 
 @cache
 def get_document_pipeline() -> tuple[DocumentConverter, HybridChunker]:
-    """Built once and reused. Docling loads its layout model on the first PDF."""
+    """Built once and reused. Docling loads its layout model on the first PDF, and runs its
+    layout and table models on the GPU when one is available (its default device is `auto`)."""
     converter = DocumentConverter(
         # Docling reads .txt with its Markdown reader: plain text is valid Markdown.
         allowed_formats=[InputFormat.PDF, InputFormat.DOCX, InputFormat.MD],

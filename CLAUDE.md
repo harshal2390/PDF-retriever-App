@@ -7,18 +7,18 @@ DocuMind AI is a document chat app: a user creates chats, uploads PDF, Word, Mar
 - Backend: Python 3.12, uv, FastAPI (async), SQLAlchemy 2.0 async + asyncpg, Alembic, pydantic-settings
 - Database: PostgreSQL 18 + pgvector (5 tables: users, chats, documents, document_chunks, messages)
 - Auth: single JWT access token in localStorage (PyJWT), Argon2id passwords (pwdlib), no refresh token (D-004)
-- RAG: Docling (OCR off) + HybridChunker, bge-base-en-v1.5 embeddings (local, D-022), hybrid search + RRF, bge-reranker-base, Groq via LangChain, ddgs web search
+- RAG: Docling (OCR off) + HybridChunker, bge-base-en-v1.5 embeddings (local, D-022), hybrid search + RRF, bge-reranker-base, Groq via LangChain, ddgs web search. Local models run on the GPU when there is one, otherwise the CPU (D-023)
 - File storage: Supabase Storage, private bucket, signed upload/view URLs (D-006)
 - Frontend: React 19 + TypeScript + Vite, react-router, Redux Toolkit + RTK Query (through one axios instance), Tailwind CSS 4 + shadcn/ui, react-hook-form (built-in rules), sonner, react-markdown. Same patterns as FreelanceHub (D-019)
 - Tests: pytest + httpx (backend; LLM, embeddings and storage mocked)
 - Lint/format: ruff (backend), oxlint + Prettier (frontend)
-- Hosting: not decided yet (D-015)
+- Hosting: Oracle Cloud Always Free VM, CPU only (D-015); set up in Slice 4
 
 ## Commands
 
 Run backend and frontend in two terminals. (Available from Slice 1.)
 
-- Install: `cd backend && uv sync` and `cd frontend && npm install`
+- Install: `cd backend && uv sync` and `cd frontend && npm install`. On Windows, `uv sync` installs the CUDA build of PyTorch (~2.5 GB more); Linux gets the CPU build (D-023). Stop the backend first: Windows locks torch's files while it runs.
 - Run dev: `cd backend && uv run fastapi dev app/main.py` (API on http://localhost:8000, docs at /docs) and `cd frontend && npm run dev` (app on http://localhost:5173)
 - The backend loads the embedding model at startup: the first start downloads it (~440 MB, plus Docling's models on the first PDF); later starts take ~15 s.
 - Test: `cd backend && uv run pytest`

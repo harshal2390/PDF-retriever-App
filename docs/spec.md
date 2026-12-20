@@ -227,10 +227,10 @@ During a stream the status is already 200, so failures arrive as an `error` even
 
 ## 11. Tech stack
 
-- **Backend:** Python 3.12, uv, FastAPI (async), SQLAlchemy 2.0 async + asyncpg, Alembic, pydantic-settings, PyJWT, pwdlib (Argon2), Supabase Python client (storage), Docling, LangChain (Groq chat model, prompts), sentence-transformers on CPU-only PyTorch (embeddings + reranker, D-021), ddgs (web search). Tests: pytest + httpx; lint/format: ruff.
+- **Backend:** Python 3.12, uv, FastAPI (async), SQLAlchemy 2.0 async + asyncpg, Alembic, pydantic-settings, PyJWT, pwdlib (Argon2), Supabase Python client (storage), Docling, LangChain (Groq chat model, prompts), sentence-transformers (embeddings + reranker, D-021) on PyTorch: CUDA build on Windows, CPU build on Linux, device picked at runtime (D-023), ddgs (web search). Tests: pytest + httpx; lint/format: ruff.
 - **Frontend:** React 19 + TypeScript + Vite, react-router, Redux Toolkit + RTK Query, Tailwind CSS 4 + shadcn/ui, react-hook-form, sonner, react-markdown, axios (one instance; RTK Query uses it through `axiosBaseQuery`). The answer stream uses `fetch` (it can read the stream as it arrives and send the Bearer header; `EventSource` can't send headers).
 - **Services:** PostgreSQL 18 + pgvector, Supabase Storage, Groq API.
-- **Hosting:** decided later (D-015).
+- **Hosting:** Oracle Cloud Always Free VM, CPU only (D-015), set up in Slice 4.
 
 ## 12. Backend structure (D-005)
 

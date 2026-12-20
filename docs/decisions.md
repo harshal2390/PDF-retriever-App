@@ -84,7 +84,7 @@ Format: problem, options, chosen, why, tradeoff, revisit if. Newest at the botto
 
 - Problem: Pure vector search misses exact words (names, codes, numbers); keyword search misses synonyms.
 - Chosen: Top 20 by vector similarity (pgvector cosine, HNSW) + top 20 by Postgres full-text (`simple` config, works for any language) → merged with Reciprocal Rank Fusion (`1 / (60 + rank)`) → reranked by a cross-encoder → best **6** to the LLM.
-- Reranker: **`BAAI/bge-reranker-base`** (small and fast on CPU), name set in config. Harshal wants fast answers, so the bigger Qwen3 reranker is not the default; switch only if the eval (Slice 5) shows it is worth the extra time.
+- Reranker: **`BAAI/bge-reranker-base`** (small and fast on CPU), name set in config. Harshal wants fast answers, so the bigger Qwen3 reranker is not the default; switch only if the eval (Slice 4) shows it is worth the extra time.
 - Not in v1: rewriting follow-up questions before search (adds a Groq call and time); try it with the eval later.
 - Revisit if: The eval shows weak retrieval.
 
@@ -96,7 +96,7 @@ Format: problem, options, chosen, why, tradeoff, revisit if. Newest at the botto
 
 ## D-012: LangChain — used, but not for the SQL (2026-12-18)
 
-- Chosen: LangChain for the Groq chat model, prompts, streaming and embeddings wrapper. Hybrid search is one SQL query we write ourselves (if `langchain-postgres` doesn't support RRF hybrid search, checked in Slice 4), exposed as a function the generator calls.
+- Chosen: LangChain for the Groq chat model, prompts, streaming and embeddings wrapper. Hybrid search is one SQL query we write ourselves (if `langchain-postgres` doesn't support RRF hybrid search, checked in Slice 3), exposed as a function the generator calls.
 - Why: Standard building blocks, while the retrieval logic stays visible and explainable.
 
 ## D-013: Frontend stack (2026-12-18)
@@ -108,9 +108,12 @@ Format: problem, options, chosen, why, tradeoff, revisit if. Newest at the botto
 
 - Chosen: Every error is `{"detail": "..."}` (+ `"fields"` for validation). Codes as in spec §8: 400 rule, 401 auth, 404 missing or not yours, 409 conflict, 413 too large, 415 unsupported type, 422 validation, 429 AI rate limit, 502 provider failure, 500 unexpected (generic message, details in logs). The frontend turns every error into a toast with `detail`; field errors go under inputs.
 
-## D-015: Hosting — decided later (2026-12-18)
+## D-015: Hosting — Oracle Cloud Always Free, CPU only (2026-12-18, decided 2026-12-20)
 
-- Note: D-009 (local models, ~1.5 GB RAM for embeddings + reranker + Docling) will drive the hosting choice.
+- Problem: the local models need ~1 GB RAM at startup and ~1.6 GB peak while Docling converts a 53-page PDF (measured); the reranker adds more. Free web hosts give 512 MB (Render, Koyeb) or less, and no free host offers an always-on GPU.
+- Options: A) Oracle Always Free VM (ARM, ~2 OCPU / 12 GB RAM, $0, card for sign-up) / B) Hugging Face Spaces CPU (16 GB, but free access for new accounts unclear in 2026) / C) replace local models with APIs to fit 512 MB / D) API on a CPU host + GPU indexing worker on Modal (needs a card and a verification fee).
+- Chosen: **A**, the whole app on the CPU. Only indexing is slow (~3 min for 53 pages, in the background); questions take a few seconds. For demos, `seed.py` adds a sample chat with documents already indexed.
+- Tradeoff I accept: we run and update the server ourselves (Linux, HTTPS, Postgres); idle free VMs can be reclaimed; torch + Docling on ARM must be checked first (Slice 4). If uploads must be fast later, D is a clean add-on because indexing is one isolated function.
 
 ## D-016: Rebuild inside this repo, start with an empty database (2026-12-18)
 
@@ -156,7 +159,7 @@ Format: problem, options, chosen, why, tradeoff, revisit if. Newest at the botto
 
 - **Supabase:** the official `supabase` Python client (async). Its storage client pins `httpx<0.29`, so the dev pin moved to `httpx>=0.28.1` (test client only). Works with the new `sb_secret_` keys (checked live).
 - **Embeddings:** sentence-transformers directly instead of LangChain's wrapper (updates D-012): one less layer, and the Slice 3 reranker uses the same library. Qwen3 is loaded in **float32**: measured 2.3x faster than bfloat16 on our CPU (32 chunks: 45 s vs 107 s).
-- **PyTorch:** the CPU-only build from PyTorch's own index (`[tool.uv.sources]`), several GB smaller than the default GPU build.
+- **PyTorch:** the CPU-only build from PyTorch's own index (`[tool.uv.sources]`), several GB smaller than the default GPU build. (Updated by D-023: CUDA build on Windows.)
 - **Chunking:** Docling HybridChunker with Qwen's tokenizer, `max_tokens=400` (question + chunk must fit the reranker's 512 tokens), `merge_peers=True`, no overlap; the heading path is embedded with the text (`contextualize`). `.txt` goes through Docling's Markdown reader.
 - **Indexing:** one document at a time (a lock around Docling + embedding) so two uploads don't fight for the CPU.
 - **Structure:** `rag/` is a shared engine (embeddings now; retriever, generator, web search in Slice 3) with no routes or tables. `ingest.py` stays in `documents/` because it writes the documents tables. `documents.service` may call `chats.service.get_chat` (one ownership rule); `chats` never imports `documents.service`.
@@ -180,3 +183,19 @@ Format: problem, options, chosen, why, tradeoff, revisit if. Newest at the botto
 - Limits: **200 pages** per PDF (Docling checks before parsing) and **800 chunks** per document for every type, because Word/Markdown/text have no pages. A 21-page test PDF gave 40 chunks, so 200 pages ≈ 400 chunks.
 - Kept Docling for PDFs (Harshal's choice) over a fast text reader (pypdfium2, ~1 min for 200 pages): headings and tables in citations matter more than speed. Measured Docling at ~1.5–1.8 s per page on CPU (threads and the lighter egret layout model barely helped), so a 200-page PDF takes ~6 minutes to be ready, in the background.
 - Tradeoff I accept: English-first retrieval (other languages work worse). Revisit if users need other languages → multilingual model (e.g. EmbeddingGemma or back to Qwen3) + multilingual reranker.
+
+## D-023: GPU on the development laptop, CPU on the server (2026-12-20)
+
+- Problem: indexing a 53-page PDF took ~3 minutes on the laptop CPU. Docling is ~92% of that time; embeddings ~7%.
+- Measured on the 53-page lecture PDF (Docling's own stage timings; GTX 1650, 4 GB):
+
+  | Setup | Docling | Embeddings | Total | Chunks |
+  |---|---|---|---|---|
+  | Docling + bge-base, CPU | 159 s (layout model 158 s, tables 64 s, overlapping) | 12.6 s | ~172 s | 76 |
+  | **Docling + bge-base, GPU** | 37 s | 4.9 s | **~42 s** | 76 |
+  | Docling native mode (no models), CPU | 1.8 s | 7.3 s | ~9 s | 17 |
+  | Old setup: pypdf + 800/150 splitter + MiniLM, CPU | 0.5 s | 1.6 s | ~2 s | 58 |
+
+  GPU memory used: 1.3 GB. Docling's native mode finds no headings, tables or reading order, so its 17 chunks span up to 6 pages each (citations like "pages 11–16"): rejected, like pypdf in D-022.
+- Chosen: one codebase that uses the GPU when there is one. `pyproject.toml` takes PyTorch's CUDA build on Windows (the laptop) and the CPU build on Linux (the server, D-015) and macOS (which still gets Apple's GPU through MPS), using uv platform markers. Docling's device is `auto` by default; sentence-transformers is no longer forced to the CPU. The startup log shows the device.
+- Tradeoff I accept: Windows installs ~2.5 GB more, even on a machine without an NVIDIA GPU (it then runs on the CPU). A Linux server with a GPU would still get the CPU build; supporting it needs a uv extra (`uv sync --extra gpu`), added only if such a server is ever used.

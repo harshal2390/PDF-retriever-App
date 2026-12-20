@@ -2,9 +2,10 @@
 (D-022). Similar meanings give vectors that point the same way, which is what vector
 search compares (cosine distance in pgvector).
 
-BAAI/bge-base-en-v1.5 runs locally on the CPU: free, private, no API limits. It was
-trained for retrieval (question → passage) and measured ~140 ms per chunk on our CPU,
-10x faster than Qwen3-Embedding-0.6B. It is loaded once (at startup, see main.py).
+BAAI/bge-base-en-v1.5 runs locally: free, private, no API limits. It was trained for
+retrieval (question → passage). It runs on the GPU when there is one (64 ms per chunk on
+our GTX 1650), otherwise on the CPU (~140-170 ms), which is 10x faster than
+Qwen3-Embedding-0.6B was (D-022, D-023). It is loaded once (at startup, see main.py).
 
 Chunks and questions are embedded differently on purpose: bge expects a short
 instruction in front of a search question and plain text for passages. Questions are
@@ -21,7 +22,9 @@ EMBEDDING_MODEL_NAME = "BAAI/bge-base-en-v1.5"
 @cache
 def get_embedding_model() -> SentenceTransformer:
     # First call downloads the model (~440 MB) into the Hugging Face cache.
-    return SentenceTransformer(EMBEDDING_MODEL_NAME, device="cpu")
+    # No device given: sentence-transformers uses the GPU (CUDA, or MPS on a Mac) when torch
+    # can see one, otherwise the CPU. The laptop gets the GPU; the server the CPU (D-023).
+    return SentenceTransformer(EMBEDDING_MODEL_NAME)
 
 
 def embed_documents(texts: list[str]) -> list[list[float]]:

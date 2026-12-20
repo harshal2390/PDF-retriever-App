@@ -22,16 +22,29 @@ dependencies = [
 [tool.uv]
 package = false
 
-# PyTorch (needed by Docling and sentence-transformers) from its CPU-only index:
-# the default build bundles GPU libraries and is several GB larger.
+# PyTorch (needed by Docling and sentence-transformers) comes from PyTorch's own index (D-023):
+# - Windows (development laptop, NVIDIA GPU): CUDA build, so indexing runs on the GPU (~4x faster).
+# - Linux (the server) and macOS: CPU build, several GB smaller. macOS still gets Apple's GPU (MPS).
+# The code picks the device at runtime, so the same code runs everywhere.
 [[tool.uv.index]]
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
+[[tool.uv.index]]
+name = "pytorch-cuda"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
 [tool.uv.sources]
-torch = [{ index = "pytorch-cpu" }]
-torchvision = [{ index = "pytorch-cpu" }]
+torch = [
+    { index = "pytorch-cuda", marker = "sys_platform == 'win32'" },
+    { index = "pytorch-cpu", marker = "sys_platform != 'win32'" },
+]
+torchvision = [
+    { index = "pytorch-cuda", marker = "sys_platform == 'win32'" },
+    { index = "pytorch-cpu", marker = "sys_platform != 'win32'" },
+]
 
 [dependency-groups]
 dev = [
