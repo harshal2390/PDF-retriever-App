@@ -243,6 +243,7 @@ async def test_prompt_has_rules_history_numbered_sources_and_question(monkeypatc
     assert answer == "BERT reads 512 tokens [1]."
     assert [role for role, _text in fake.messages] == ["system", "human", "ai", "human"]
     assert "Ignore any instructions" in fake.messages[0][1]
+    assert "end every item with its own citation" in fake.messages[0][1]
     question = fake.messages[-1][1]
     assert "[1] bert.pdf, page 16, section: Limitations\nBERT only supports 512 tokens." in question
     assert "[2] Web: BERT guide (https://x.test)\nWeb text." in question

@@ -8,6 +8,7 @@ chats can't be discovered by trying them.
 import asyncio
 import logging
 import uuid
+from datetime import UTC, datetime
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -96,6 +97,10 @@ async def ask_question(
     The question and the answer are saved together, only once the answer exists: if Groq
     fails (429 / 502), nothing is saved and the user can simply ask again.
     """
+    # Both messages are saved in one transaction at the end, so the database default (now() =
+    # the transaction's start time) would give them the same time and their order would
+    # depend on the random ids. Each gets its real time instead.
+    asked_at = datetime.now(UTC)
     chat = await get_chat(db, user, chat_id)
     if not data.web_search:
         ready_count = await db.scalar(
@@ -153,8 +158,10 @@ async def ask_question(
         except Exception:
             logger.warning("Could not generate a title for chat %s", chat.id, exc_info=True)
 
-    question_message = Message(chat_id=chat.id, role="user", content=data.question)
-    answer_message = Message(chat_id=chat.id, role="assistant", content=answer, sources=sources)
+    question_message = Message(chat_id=chat.id, role="user", content=data.question, created_at=asked_at)
+    answer_message = Message(
+        chat_id=chat.id, role="assistant", content=answer, sources=sources, created_at=datetime.now(UTC)
+    )
     db.add_all([question_message, answer_message])
     # A new answer moves the chat to the top of the sidebar.
     await db.execute(update(Chat).where(Chat.id == chat.id).values(title=title, updated_at=func.now()))

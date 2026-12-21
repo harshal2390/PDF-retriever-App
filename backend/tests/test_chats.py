@@ -248,8 +248,17 @@ async def test_follow_up_sends_history_and_keeps_title(
     response = await ask(client, auth_headers, chat_id, question="And the second one?")
 
     assert response.json()["chat_title"] == "BERT token limit"
-    assert sorted(ai.calls[1]["history"]) == ["BERT reads 512 tokens [1].", "What are the limits?"]
     assert ai.calls[1]["question"] == "And the second one?"
+    # Saved in asking order, question before its answer (both are saved in one transaction,
+    # so they must not share a timestamp). History goes to Groq in the same order.
+    assert ai.calls[1]["history"] == ["What are the limits?", "BERT reads 512 tokens [1]."]
+    chat = (await client.get(f"/api/chats/{chat_id}", headers=auth_headers)).json()
+    assert [(message["role"], message["content"]) for message in chat["messages"]] == [
+        ("user", "What are the limits?"),
+        ("assistant", "BERT reads 512 tokens [1]."),
+        ("user", "And the second one?"),
+        ("assistant", "BERT reads 512 tokens [1]."),
+    ]
 
 
 async def test_web_search_adds_web_sources_after_documents(

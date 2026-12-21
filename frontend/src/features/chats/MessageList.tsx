@@ -61,16 +61,28 @@ export default function MessageList({
               </div>
             );
           }
-          // Citations become links that render as buttons: "[2]" → "[2](#source-2)". gpt-oss
-          // sometimes writes its own form "【2】" or "【2†L1-L3】" despite the prompt, so that
-          // is accepted too. A number without a matching source stays plain text.
+          // Citations become links that render as small superscript buttons: "[2]" →
+          // "[2](#source-2)". gpt-oss sometimes writes its own form "【2】" or "【2†L1-L3】"
+          // despite the prompt, so that is accepted too. A number without a matching source
+          // stays plain text.
+          // The usual style (as on Wikipedia) is a citation right after the word and after the
+          // punctuation: the model writes "views [7][9].", we show "views.⁷⁹". So the space
+          // before a run of citations is dropped (it can't wrap onto its own line), and a
+          // punctuation mark right after it moves in front.
           const content = message.content.replace(
-            /【(\d+)[^】]*】|\[(\d+)\](?!\()/g,
-            (match, oss: string | undefined, plain: string | undefined) => {
-              const number = Number(oss ?? plain);
-              return number >= 1 && number <= message.sources.length
-                ? `[${number}](#source-${number})`
-                : match;
+            /[ \t]*((?:【\d+[^】]*】|\[\d+\](?!\())+)([.,;:!?]?)/g,
+            (match, citations: string, punctuation: string) => {
+              let hasSource = false;
+              const links = citations.replace(
+                /【(\d+)[^】]*】|\[(\d+)\]/g,
+                (citation, oss, plain) => {
+                  const number = Number(oss ?? plain);
+                  if (number < 1 || number > message.sources.length) return citation;
+                  hasSource = true;
+                  return `[${number}](#source-${number})`;
+                },
+              );
+              return hasSource ? `${punctuation}${links}` : match;
             },
           );
           return (
@@ -84,14 +96,15 @@ export default function MessageList({
                     if (href?.startsWith('#source-')) {
                       const number = Number(href.slice('#source-'.length));
                       return (
-                        <button
-                          type="button"
-                          className="citation"
-                          onClick={() => onCitation(message.sources, number)}
-                          aria-label={`Show source ${number}`}
-                        >
-                          {number}
-                        </button>
+                        <sup className="citation">
+                          <button
+                            type="button"
+                            onClick={() => onCitation(message.sources, number)}
+                            aria-label={`Show source ${number}`}
+                          >
+                            {number}
+                          </button>
+                        </sup>
                       );
                     }
                     return (

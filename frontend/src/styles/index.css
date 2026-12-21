@@ -175,8 +175,13 @@
   .answer th {
     @apply bg-muted font-semibold;
   }
-  /* [1], [2]: small numbered buttons that open the sources panel. */
-  .answer .citation {
-    @apply mx-0.5 inline-flex h-4 min-w-4 -translate-y-0.5 cursor-pointer items-center justify-center rounded bg-primary/10 px-1 align-middle text-[0.65rem] font-medium text-primary transition-colors hover:bg-primary hover:text-primary-foreground;
+  /* Citations: small superscript numbers right after the text ("views.¹²"), each a button
+     that opens the sources panel. Lifted with `top` instead of the browser's superscript, so
+     the line doesn't grow taller and the chip doesn't touch the line above. */
+  .answer sup.citation {
+    @apply relative -top-1.5 ml-0.5 align-baseline text-[0.65rem] leading-none;
+  }
+  .answer sup.citation button {
+    @apply inline-flex h-3.5 min-w-3.5 cursor-pointer items-center justify-center rounded bg-primary/10 px-1 font-medium text-primary transition-colors hover:bg-primary hover:text-primary-foreground;
   }
 }

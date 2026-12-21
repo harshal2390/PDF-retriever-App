@@ -238,3 +238,9 @@ Format: problem, options, chosen, why, tradeoff, revisit if. Newest at the botto
 - **Theme button: one click switches light ↔ dark** (no menu). Settings still offers light / dark / system.
 - **Model picker: shadcn `select`** in the question box (full names on one line, check mark on the right). Uses `radix-ui`, already installed.
 - **Quick search (Ctrl/Cmd+K): chats only.** The actions group (new chat, theme, dashboard, settings) is gone; each of those already has a button.
+
+## D-027: Citation style and message times (2026-12-21)
+
+- **Citations are shown Wikipedia-style:** a small superscript number right after the word and after the punctuation ("views.⁷ ⁹"). The model writes "views [7][9]."; `MessageList.tsx` drops the space before a run of citations (so it can't wrap onto its own line) and moves a following `. , ; : ! ?` in front. Done in the frontend, so answers already saved show the same way; the prompt is unchanged. Numbers without a matching source (e.g. a year in brackets) stay plain text.
+- **Each message gets its real time from Python** (bug fix for D-025): the question and the answer are saved in one transaction, and the database default `now()` is the transaction's start time, so both got the same `created_at` and their order depended on random ids (an answer could show above its question). Now the question gets the time it was asked and the answer the time it arrived. The 3 tied answers in the dev database were moved 1 ms after their question (one-off SQL, no migration).
+- **Prompt rule: cite every list item and table row** (rule 2 in `generator.py`), never once in a closing line. gpt-oss had cited a 5-item list only in a closing sentence. Live check on "types of operating systems" (6 answers): 1 list with 5/5 items cited, 5 tables with every row cited. A request to the model, not a guarantee.
