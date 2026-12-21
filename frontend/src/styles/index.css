@@ -119,3 +119,64 @@
     scroll-behavior: smooth;
   }
 }
+
+/* Answers are Markdown (MessageList.tsx). Tailwind resets the browser's spacing and list
+   markers, so the basics are restored here for answer text only. */
+@layer components {
+  .answer > * + * {
+    @apply mt-3;
+  }
+  .answer ul {
+    @apply list-disc space-y-1 pl-5;
+  }
+  .answer ol {
+    @apply list-decimal space-y-1 pl-5;
+  }
+  .answer li > ul,
+  .answer li > ol {
+    @apply mt-1;
+  }
+  .answer h1,
+  .answer h2,
+  .answer h3,
+  .answer h4 {
+    @apply font-semibold;
+  }
+  .answer h1,
+  .answer h2 {
+    @apply text-base;
+  }
+  .answer strong {
+    @apply font-semibold;
+  }
+  .answer a {
+    @apply text-primary underline underline-offset-2;
+  }
+  .answer code {
+    @apply rounded bg-muted px-1 py-0.5 font-mono text-[0.85em];
+  }
+  .answer pre {
+    @apply overflow-x-auto rounded-lg bg-muted p-3;
+  }
+  .answer pre code {
+    @apply bg-transparent p-0;
+  }
+  .answer blockquote {
+    @apply border-l-2 pl-3 text-muted-foreground;
+  }
+  /* Tables (remark-gfm). A wide table scrolls sideways instead of widening the page. */
+  .answer table {
+    @apply block max-w-full overflow-x-auto border-collapse text-xs;
+  }
+  .answer th,
+  .answer td {
+    @apply border px-2 py-1 text-left align-top;
+  }
+  .answer th {
+    @apply bg-muted font-semibold;
+  }
+  /* [1], [2]: small numbered buttons that open the sources panel. */
+  .answer .citation {
+    @apply mx-0.5 inline-flex h-4 min-w-4 -translate-y-0.5 cursor-pointer items-center justify-center rounded bg-primary/10 px-1 align-middle text-[0.65rem] font-medium text-primary transition-colors hover:bg-primary hover:text-primary-foreground;
+  }
+}

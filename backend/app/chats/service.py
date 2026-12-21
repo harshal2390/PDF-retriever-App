@@ -1,25 +1,33 @@
-"""Chat logic: list, create, read, rename, delete.
+"""Chat logic: list, create, read, rename, delete, and asking a question.
 
 Every query filters by the current user. A chat id that exists but belongs to
 someone else gets the same 404 as one that doesn't exist, so ids of other users'
 chats can't be discovered by trying them.
 """
 
+import asyncio
+import logging
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models import User
 from app.chats.models import Chat, Message
-from app.chats.schemas import ChatDetailResponse, ChatUpdate
+from app.chats.schemas import AnswerResponse, ChatDetailResponse, ChatUpdate, MessageResponse, QuestionRequest
 from app.core import storage
 from app.core.errors import AppError
 from app.documents.models import Document
+from app.rag import generator, retriever, web_search
+
+logger = logging.getLogger("documind")
+
+DEFAULT_TITLE = "New chat"  # same as the column's server default
+HISTORY_MESSAGES = 6
 
 
 async def list_chats(db: AsyncSession, user: User) -> list[Chat]:
-    """Newest activity first (updated_at changes on rename, and on each answer from Slice 3)."""
+    """Newest activity first (updated_at changes on rename and on each answer)."""
     result = await db.scalars(
         select(Chat).where(Chat.user_id == user.id).order_by(Chat.updated_at.desc(), Chat.id)
     )
@@ -77,3 +85,82 @@ async def delete_chat(db: AsyncSession, user: User, chat_id: uuid.UUID) -> None:
     await db.delete(chat)
     await db.commit()
     await storage.delete_files(paths)
+
+
+async def ask_question(
+    db: AsyncSession, user: User, chat_id: uuid.UUID, data: QuestionRequest
+) -> AnswerResponse:
+    """Answers one question (flow: docs/flow.md section 3):
+    check → search documents (and the web) → Groq writes the answer → save → title.
+
+    The question and the answer are saved together, only once the answer exists: if Groq
+    fails (429 / 502), nothing is saved and the user can simply ask again.
+    """
+    chat = await get_chat(db, user, chat_id)
+    if not data.web_search:
+        ready_count = await db.scalar(
+            select(func.count())
+            .select_from(Document)
+            .where(Document.chat_id == chat.id, Document.status == "ready")
+        )
+        if not ready_count:
+            raise AppError(400, "Add a document and wait until it's ready, or turn on web search.")
+
+    # The last messages, oldest first, so follow-ups like "and the second one?" make sense.
+    recent = await db.scalars(
+        select(Message)
+        .where(Message.chat_id == chat.id)
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(HISTORY_MESSAGES)
+    )
+    history = list(recent)[::-1]
+
+    # The web search takes a few seconds, so it runs at the same time as the document search.
+    if data.web_search:
+        chunks, web_results = await asyncio.gather(
+            retriever.find_relevant_chunks(db, chat.id, data.question), web_search.search_web(data.question)
+        )
+    else:
+        chunks, web_results = await retriever.find_relevant_chunks(db, chat.id, data.question), []
+
+    # Numbered once, here: the prompt, the [n] citations and the sources panel all use these
+    # numbers. Stored with the answer as a snapshot (still readable after a document is deleted).
+    sources: list[dict] = []
+    for chunk in chunks:
+        sources.append(
+            {
+                "index": len(sources) + 1,
+                "type": "document",
+                "document_id": str(chunk["document_id"]),
+                "filename": chunk["filename"],
+                "file_type": chunk["file_type"],
+                "page_number": chunk["page_number"],
+                "heading": chunk["heading"],
+                "content": chunk["content"],
+            }
+        )
+    for result in web_results:
+        sources.append({"index": len(sources) + 1, "type": "web", **result})
+
+    answer = await generator.generate_answer(data.question, sources, history, data.model)
+
+    # A title once the chat has its first real answer. A failed title isn't worth an error:
+    # the answer is there, and the next answer tries again.
+    title = chat.title
+    if chat.title == DEFAULT_TITLE:
+        try:
+            title = await generator.generate_chat_title(data.question, answer) or DEFAULT_TITLE
+        except Exception:
+            logger.warning("Could not generate a title for chat %s", chat.id, exc_info=True)
+
+    question_message = Message(chat_id=chat.id, role="user", content=data.question)
+    answer_message = Message(chat_id=chat.id, role="assistant", content=answer, sources=sources)
+    db.add_all([question_message, answer_message])
+    # A new answer moves the chat to the top of the sidebar.
+    await db.execute(update(Chat).where(Chat.id == chat.id).values(title=title, updated_at=func.now()))
+    await db.commit()
+    return AnswerResponse(
+        question=MessageResponse.model_validate(question_message),
+        answer=MessageResponse.model_validate(answer_message),
+        chat_title=title,
+    )

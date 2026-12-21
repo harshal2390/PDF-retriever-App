@@ -6,8 +6,10 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.20.1",
     "asyncpg>=0.32.0",
+    "ddgs>=9.16.1",
     "docling>=2.159.1",
     "fastapi[standard]>=0.168.3",
+    "langchain-groq>=1.2.1",
     "pgvector>=0.5.1",
     "pwdlib[argon2]>=0.4.2",
     "pydantic-settings>=2.16.4",

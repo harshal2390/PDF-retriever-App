@@ -1,6 +1,6 @@
 # DocuMind AI — Product Spec
 
-> Version 1.0 (2026-12-18). Decisions behind this spec are in `docs/decisions.md` (D-numbers). Step-by-step flows are in `docs/flow.md`.
+> Version 1.3 (2026-12-20: activity dashboard, resizable sidebar, one-click theme, search-only quick search, D-026). Version 1.2 (2026-12-20: whole answers instead of streaming, MiniLM reranker, Markdown tables, D-025). Version 1.1 (2026-12-20: Slice 3 details, D-024). Version 1.0: 2026-12-18. Decisions behind this spec are in `docs/decisions.md` (D-numbers). Step-by-step flows are in `docs/flow.md`.
 
 ## 1. What it is
 
@@ -24,7 +24,7 @@ Core idea: **upload → index → ask → answer with verifiable citations.**
 ### 3.2 Chats
 
 - Create, rename, delete a chat. Deleting a chat deletes its documents (files and chunks) and messages.
-- Sidebar: one flat list of chats, most recently active first.
+- Sidebar: one flat list of chats, most recently active first. On desktop its width can be dragged (200–420 px) or collapsed to icons; the width is remembered in the browser (D-026). The theme button in the sidebar and on the landing page switches light ↔ dark in one click.
 - A new chat is titled "New chat" until the first answer gives it a short automatic title (3–5 words).
 
 ### 3.3 Documents (belong to one chat, D-001)
@@ -38,19 +38,21 @@ Core idea: **upload → index → ask → answer with verifiable citations.**
 
 ### 3.4 Asking questions
 
-- Type a question → the answer **streams** in, token by token.
+- Type a question → the question shows at once with "Thinking…"; the whole answer appears when the model has finished (no streaming, D-025).
 - Answers cite sources as `[1]`, `[2]`. Clicking a citation opens the sources panel at that source: document name, page (PDF) or section heading, the passage, and a button to open the original file. Web sources show title + link.
 - **Web search toggle** in the composer, **off by default**, sent with each question.
-- **Model picker** in the composer and in Settings: a fixed list of Groq models from the server config. The choice is remembered in the browser and sent with each question.
-- Stop button: cancels the answer; the part already written is kept.
+- **Model picker** (a select menu) in the question box and in Settings: a fixed list of Groq models from the server config, read with `GET /api/models` (D-024). The choice is remembered in the browser and sent with each question.
 - Follow-up questions work: the last 6 messages are sent to the model as history.
 - If the documents (and web, when on) don't contain the answer, the assistant says so instead of guessing.
 - Asking is possible once at least one document is `ready`, or with web search on.
 
 ### 3.5 Dashboard
 
-- Counts: chats, documents, pages indexed.
-- 5 most recent chats and 5 most recent documents (each links to its chat).
+- Counts: questions asked (and in the last 7 days), chats, documents (and PDF pages indexed), storage used.
+- "Needs attention": documents still indexing or failed (shown only when there are some).
+- Questions per day for the last 14 days (UTC days), as a bar chart.
+- Most used documents: the 5 documents used in the most answers.
+- 5 most recent chats and 5 most recent documents. Every listed document or chat links to its chat (D-026).
 
 ### 3.6 Settings
 
@@ -58,7 +60,7 @@ Core idea: **upload → index → ask → answer with verifiable citations.**
 
 ### 3.7 Quick search
 
-- `Ctrl/Cmd + K`: filter chats by title and jump to one; quick actions (new chat, toggle theme). Runs in the browser on the chat list (no extra endpoint).
+- `Ctrl/Cmd + K`: a search box that filters chats by title and jumps to one (no other actions, D-026). Runs in the browser on the chat list (no extra endpoint).
 
 ## 4. Out of scope (v1)
 
@@ -83,18 +85,19 @@ Core idea: **upload → index → ask → answer with verifiable citations.**
 
 ### 5.2 Answering (per question, D-010, D-011)
 
-1. Save the user's message.
+1. Check: chat is mine (404), model allowed (422), something to search (400).
 2. Embed the question (with bge's query instruction).
-3. **Hybrid search** inside this chat's ready documents: top 20 by vector similarity (pgvector, cosine) + top 20 by keywords (Postgres full-text), merged with **Reciprocal Rank Fusion**.
-4. **Rerank** the merged candidates with a cross-encoder; keep the best **6**.
-5. If web search is on: add 3 web results (DuckDuckGo).
+3. **Hybrid search** inside this chat's ready documents: top 20 by vector similarity (pgvector, cosine) + top 20 by keywords (Postgres full-text, `english` config: stopwords dropped, words stemmed, a chunk matches if it has **any** of the question's words, D-024), merged with **Reciprocal Rank Fusion**.
+4. **Rerank** the merged candidates (up to 40) with a cross-encoder (`cross-encoder/ms-marco-MiniLM-L6-v2`, D-025); keep the best **6**.
+5. If web search is on: add 3 web results (DuckDuckGo). The web search runs at the same time as steps 2-4.
 6. Build the prompt: system rules + numbered sources + last 6 messages + question.
-7. Stream the answer from Groq to the browser (Server-Sent Events).
-8. Save the assistant message with its sources. On the first answer, generate the chat title.
+7. Ask Groq for the whole answer.
+8. While the chat is still titled "New chat", generate the title from the question and answer.
+9. Save the question and the answer (with its sources) together, move the chat's `updated_at`, and return `201 {question, answer, chat_title}`. A failure before this step saves nothing, so the user can simply ask again.
 
-**SSE events:** `sources` → `token` (many) → `done` → `title` (first answer only). On failure: `error`.
+Each message's `sources` is a list of `{index, type: "document", document_id, filename, file_type, page_number, heading, content}` or `{index, type: "web", title, url, content}`.
 
-**Speed target:** first token in about 2 seconds on a laptop CPU. The models load once at startup; the reranker is small (D-010). Measured in Slice 4.
+**Speed target:** the whole answer in a few seconds (measured 4.3 s on the laptop GPU, with the title). The models load once at startup; the reranker is small (D-025). Measured on the server CPU in Slice 4.
 
 ## 6. Database (PostgreSQL + pgvector, D-003)
 
@@ -144,7 +147,7 @@ Core idea: **upload → index → ask → answer with verifiable citations.**
 | heading | text, null | section path, for citations |
 | page_number | int, null | PDFs only |
 | embedding | vector(768) | HNSW index, cosine |
-| search_vector | tsvector, generated from `content` (`simple` config) | GIN index, keyword search |
+| search_vector | tsvector, generated from `content` (`english` config, D-024) | GIN index, keyword search |
 
 ### messages
 | column | type | notes |
@@ -168,7 +171,7 @@ Auth: `Authorization: Bearer <JWT>` on every route except `health`, `register`, 
 | 2 | POST | /auth/register | 201 | create account → `{token, user}` |
 | 3 | POST | /auth/login | 200 | `{token, user}` |
 | 4 | GET | /auth/me | 200 | current user |
-| 5 | GET | /dashboard | 200 | counts + recent chats + recent documents |
+| 5 | GET | /dashboard | 200 | counts, storage, 14-day question activity, most used documents, documents needing attention, recent chats + documents |
 | 6 | GET | /chats | 200 | my chats (newest activity first) |
 | 7 | POST | /chats | 201 | create a chat |
 | 8 | GET | /chats/{id} | 200 | the chat + its documents + messages (also used to poll document status) |
@@ -178,7 +181,8 @@ Auth: `Authorization: Bearer <JWT>` on every route except `health`, `register`, 
 | 12 | POST | /documents/{id}/complete | 202 | file is uploaded → check it, start indexing |
 | 13 | GET | /documents/{id}/view-url | 200 | short-lived signed URL to open the original |
 | 14 | DELETE | /documents/{id} | 204 | delete file + chunks |
-| 15 | POST | /chats/{id}/messages | 200 (SSE) | `{question, model, web_search}` → streamed answer |
+| 15 | POST | /chats/{id}/messages | 201 | `{question, model, web_search}` → `{question, answer, chat_title}` (both saved messages) |
+| 16 | GET | /models | 200 | `{models, default}`: the Groq models a question may use (D-024) |
 
 ## 8. Errors and status codes (D-014)
 
@@ -197,7 +201,6 @@ Every error body: `{"detail": "Readable message"}`; validation errors add `"fiel
 | 502 | Groq or Supabase failed |
 | 500 | Unexpected error: generic message to the user, details only in the server log |
 
-During a stream the status is already 200, so failures arrive as an `error` event and are shown as a toast.
 
 ## 9. Security
 
@@ -228,7 +231,7 @@ During a stream the status is already 200, so failures arrive as an `error` even
 ## 11. Tech stack
 
 - **Backend:** Python 3.12, uv, FastAPI (async), SQLAlchemy 2.0 async + asyncpg, Alembic, pydantic-settings, PyJWT, pwdlib (Argon2), Supabase Python client (storage), Docling, LangChain (Groq chat model, prompts), sentence-transformers (embeddings + reranker, D-021) on PyTorch: CUDA build on Windows, CPU build on Linux, device picked at runtime (D-023), ddgs (web search). Tests: pytest + httpx; lint/format: ruff.
-- **Frontend:** React 19 + TypeScript + Vite, react-router, Redux Toolkit + RTK Query, Tailwind CSS 4 + shadcn/ui, react-hook-form, sonner, react-markdown, axios (one instance; RTK Query uses it through `axiosBaseQuery`). The answer stream uses `fetch` (it can read the stream as it arrives and send the Bearer header; `EventSource` can't send headers).
+- **Frontend:** React 19 + TypeScript + Vite, react-router, Redux Toolkit + RTK Query, Tailwind CSS 4 + shadcn/ui, react-hook-form, sonner, react-markdown + remark-gfm (tables), axios (one instance; RTK Query uses it through `axiosBaseQuery`; asking a question is an RTK Query mutation with a 120 s timeout).
 - **Services:** PostgreSQL 18 + pgvector, Supabase Storage, Groq API.
 - **Hosting:** Oracle Cloud Always Free VM, CPU only (D-015), set up in Slice 4.
 
@@ -252,7 +255,7 @@ backend/
     rag/
       embeddings.py        # embedding model (bge-base-en-v1.5)
       retriever.py         # hybrid search (SQL + RRF) + rerank
-      generator.py         # Groq via LangChain: prompt, stream, title
+      generator.py         # Groq via LangChain: prompt, answer, title
       web_search.py
   tests/                   # conftest.py, test_<feature>.py (LLM, embeddings, storage mocked)
   scripts/
@@ -271,11 +274,11 @@ frontend/src/
   lib/         axios.ts (axios instance, token helpers, toApiError)  utils.ts
   features/
     auth/        LoginPage.tsx  RegisterPage.tsx  authApi.ts  authSlice.ts
-    chats/       ChatPage.tsx  ChatList.tsx (sidebar)  MessageList.tsx  Composer.tsx  SourcesPanel.tsx  chatsApi.ts
+    chats/       ChatPage.tsx  ChatList.tsx (sidebar)  MessageList.tsx  QuestionBox.tsx  SourcesPanel.tsx  chatsApi.ts
     documents/   DocumentsPanel.tsx (upload, status, open, delete)  documentsApi.ts
     landing/     LandingPage.tsx
     dashboard/   DashboardPage.tsx  dashboardApi.ts
     settings/    SettingsPage.tsx
-  components/  AppLayout.tsx (collapsible sidebar)  shared.tsx (Logo, ThemeToggle)  CommandPalette.tsx  ui/ (shadcn)
+  components/  AppLayout.tsx (resizable, collapsible sidebar)  shared.tsx (Logo, ThemeToggle)  CommandPalette.tsx  ui/ (shadcn)
   styles/index.css
 ```

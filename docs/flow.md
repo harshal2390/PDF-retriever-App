@@ -42,15 +42,15 @@ Wrong cases: too big → 413; wrong extension → 415; real content doesn't matc
 
 ## 3. Ask a question (D-010, D-011)
 
-1. Composer → `POST /api/chats/{id}/messages` `{question, model, web_search}` via `fetch` (stream).
-2. Backend checks: chat is mine (404), model is allowed (422), there is something to search (400).
-3. Save the user message.
-4. Embed the question → hybrid search (vector top 20 + keyword top 20 → RRF) → rerank → best 6. Web on → + 3 web results.
-5. Send event `sources` (the numbered list).
-6. Prompt = system rules + sources + last 6 messages + question → Groq stream → `token` events.
-7. Save the assistant message with `sources`; send `done` (message ids).
-8. First answer in the chat → generate a title → `title` event → sidebar updates.
-9. Any failure → `error` event → toast. User presses Stop → the browser aborts → the backend saves the partial answer.
+1. `QuestionBox` → `askQuestion` (RTK Query mutation) → `POST /api/chats/{id}/messages` `{question, model, web_search}`. The page shows the question at once with "Thinking…".
+2. Backend checks (`chats/service.py` `ask_question`): chat is mine (404), model is allowed (422), there is something to search (400).
+3. Embed the question → hybrid search (vector top 20 + keyword top 20 with the `english` config, any word → RRF) → MiniLM rerank → best 6 (`rag/retriever.py` `find_relevant_chunks`). Web on → + 3 web results, searched at the same time (at most 6 s, `rag/web_search.py` `search_web`).
+4. Number the sources: documents first, then web.
+5. Prompt = system rules + sources + last 6 messages + question → Groq returns the whole answer (`rag/generator.py` `generate_answer`).
+6. Chat still called "New chat" → `generate_chat_title` (a failed title is only logged).
+7. Save the question and the answer with `sources` in one commit, move the chat's `updated_at` → `201 {question, answer, chat_title}`.
+8. The page adds both messages and the title to the cached chat (no reload); the sidebar list refreshes.
+9. Any failure (429 busy, 502 Groq) → nothing is saved → toast, and the question text goes back into the box to try again.
 
 ## 4. Open a cited source
 

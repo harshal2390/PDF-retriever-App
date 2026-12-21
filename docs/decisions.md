@@ -199,3 +199,42 @@ Format: problem, options, chosen, why, tradeoff, revisit if. Newest at the botto
   GPU memory used: 1.3 GB. Docling's native mode finds no headings, tables or reading order, so its 17 chunks span up to 6 pages each (citations like "pages 11–16"): rejected, like pypdf in D-022.
 - Chosen: one codebase that uses the GPU when there is one. `pyproject.toml` takes PyTorch's CUDA build on Windows (the laptop) and the CPU build on Linux (the server, D-015) and macOS (which still gets Apple's GPU through MPS), using uv platform markers. Docling's device is `auto` by default; sentence-transformers is no longer forced to the CPU. The startup log shows the device.
 - Tradeoff I accept: Windows installs ~2.5 GB more, even on a machine without an NVIDIA GPU (it then runs on the CPU). A Linux server with a GPU would still get the CPU build; supporting it needs a uv extra (`uv sync --extra gpu`), added only if such a server is ever used.
+
+## D-024: Slice 3 choices: keyword search, models, streaming (2026-12-20)
+
+- **Keyword search: `english` full-text config, any-word matching** (replaces `simple` in D-010). Problem from the 2026-12-20 walkthrough: with `simple`, requiring all words found 0 hits for "What are the limitations of BERT?", and matching any word ranked stopword noise ("what", "are", "the") first.
+  - Options: A) `english` config: drops stopwords and stems words ("limitations" → `limit`) / B) keep `simple`, strip stopwords with our own list / C) no keyword search.
+  - Chosen: **A** (Harshal's choice). The question becomes `'limit' | 'bert'` (any word matches, ranked by `ts_rank_cd`); RRF and the reranker fix the order. Migration `c3d9f4a7b1e2` changes the generated column's expression (Postgres rebuilds it; no re-embedding).
+  - Tradeoff I accept: English-only stemming, same as the embeddings (D-022).
+- **Models: `GET /api/models`** returns `{models, default}` from server config, so the list lives in one place (Harshal's choice over a copy in the frontend). Checked on Groq on 2026-12-20: the Llama models are gone; the chat models are `openai/gpt-oss-120b` (default), `openai/gpt-oss-20b` (also writes titles, D-011's "smallest model") and `qwen/qwen3.8-27b`. gpt-oss runs with `reasoning_effort="low"`: first token 0.4 s instead of 1.1 s. Qwen runs with `reasoning_format="hidden"`, so its thinking never shows up in the answer.
+- **Streaming: Server-Sent Events with FastAPI's `EventSourceResponse` and `format_sse_event`** (FastAPI 0.168), no extra library.
+  - The route checks the request first (chat is mine, model allowed, something to search), so a refused question gets a normal 404 / 400 / 422; only then does the stream start.
+  - Stop: the browser aborts the `fetch`. The response's `BackgroundTask` closes the answer generator; its `finally` block saves the part already written (shielded, in case Stop arrives as a cancellation while waiting for Groq). Starlette runs that task even after a disconnect, while the request's database session is still open.
+  - Not FastAPI's generator-endpoint SSE (`yield ServerSentEvent`): it reads the generator from a separate task that runs ahead, so on Stop the generator was left paused and its `finally` only ran later, after the database session had closed (found in a real-HTTP test). Its keep-alive pings are not needed for answers that take seconds.
+  - The frontend reads the stream with `fetch` inside `chatsApi.ts` (no separate `lib/http.ts`, updates D-013).
+- **Retrieval details:** web search runs at the same time as the document search (ddgs takes ~3 s). The reranker scores every merged candidate (up to 40) with "heading + text". pgvector's `hnsw.iterative_scan` is on for the vector query, so filtering by chat can't leave fewer than 20 results.
+- **Title:** generated after a finished answer while the chat is still called "New chat" (a stopped or failed first answer tries again on the next one; a chat the user renamed keeps its name).
+- **Libraries added** (Harshal approved): `langchain-groq`, `ddgs` (backend); `react-markdown`, shadcn `command` (adds `cmdk`) (frontend). No `remark-gfm`, so Markdown tables in answers show as plain text.
+- The streaming and Stop parts, and "no remark-gfm", are replaced by D-025.
+
+## D-025: Whole answers, MiniLM reranker, Markdown tables (2026-12-20)
+
+- **No streaming: the backend returns the whole answer as JSON** (replaces the streaming and Stop parts of D-024). Harshal wants simple code on both sides.
+  - `POST /api/chats/{id}/messages` → `201 {question, answer, chat_title}`. The question and the answer are saved together after Groq has answered, so a failure saves nothing and the user just asks again. No Stop button.
+  - Frontend: an RTK Query mutation (`askQuestion`) through the one axios instance, timeout 120 s; the reply is added to the cached chat, no reload.
+  - Tradeoff I accept: the user waits a few seconds ("Thinking…") instead of seeing words appear; measured 4.3 s for a full answer with the title on the laptop GPU.
+- **Reranker: `cross-encoder/ms-marco-MiniLM-L6-v2`** (replaces `bge-reranker-base` from D-010 and D-022). On 26 real candidates: 1.5 s on the laptop CPU (bge: 11.7 s), 0.34 s on the GPU (bge: 1.1 s); for "limitations of BERT" its top 6 were all BERT limitations, while bge let in off-topic "Limitations" chunks. ~90 MB download instead of ~1.1 GB. Still one setting (`RERANKER_MODEL`).
+  - Tradeoff I accept: English only, like the embeddings (D-022). The Slice 4 eval checks it.
+- **`remark-gfm`** (Harshal approved): gpt-oss writes Markdown tables despite the prompt; they now show as tables (wide ones scroll sideways). The prompt allows tables.
+- **Clearer names** for new readers: `find_relevant_chunks`, `embed_question`, `generate_answer`, `generate_chat_title`, `get_groq_model`, `ask_question` and `QuestionRequest`/`AnswerResponse` (backend); `QuestionBox.tsx` (was `Composer.tsx`), `ChatConversation`, `DisplayedMessage`, `askQuestion` (frontend).
+
+## D-026: Activity dashboard, resizable sidebar, simpler controls (2026-12-20)
+
+- **Dashboard: activity and health** (Harshal's choice over a smaller set, or per-model usage that would need a new column). `GET /api/dashboard` adds storage used, questions asked (total and last 7 days), questions per day for 14 days, the 5 most used documents and the documents needing attention. No database change:
+  - "Most used" counts the answers whose sources include the document (each answer once), from `messages.sources`; deleted documents drop out. It counts passages given to the model, not only the numbers it cited.
+  - Days are UTC days. Close enough for a chart; a user far from UTC sees late-evening questions on the next day.
+  - The chart is plain CSS bars, no chart library.
+- **Resizable sidebar with shadcn `resizable`** (Harshal's choice over a hand-written drag handle; adds `react-resizable-panels` v4). 64 px collapsed, 256 px default, 200–420 px when dragged; dragging below the minimum collapses it, the panel button collapses/expands it, and `useDefaultLayout` saves the layout in localStorage (replaces the `documind.sidebarCollapsed` key). Desktop only: on small screens the sidebar stays a top bar.
+- **Theme button: one click switches light ↔ dark** (no menu). Settings still offers light / dark / system.
+- **Model picker: shadcn `select`** in the question box (full names on one line, check mark on the right). Uses `radix-ui`, already installed.
+- **Quick search (Ctrl/Cmd+K): chats only.** The actions group (new chat, theme, dashboard, settings) is gone; each of those already has a button.

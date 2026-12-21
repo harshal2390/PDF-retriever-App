@@ -2,7 +2,7 @@
 
 ## Where we are
 
-Spec v1.0, decisions D-001 to D-023, flows in `docs/flow.md`. Slices 1 and 2 are committed. The GPU change (D-023) is made but not committed: it waits for `uv sync` and Harshal's check. Next: plan Slice 3.
+Spec v1.3, decisions D-001 to D-026, flows in `docs/flow.md`. Slices 1 and 2 and the GPU change (D-023) are committed. Slice 3 is built, simplified (D-025: whole answers, no streaming or Stop, MiniLM reranker, tables) and checked, but **not committed**: it waits for Harshal's check and commit. Next: Slice 4.
 
 ## Done
 
@@ -16,11 +16,33 @@ Spec v1.0, decisions D-001 to D-023, flows in `docs/flow.md`. Slices 1 and 2 are
 - 2026-12-19: switched embeddings to bge-base-en-v1.5 (D-022, migration `b7d2e5f8a913`), PDF limit 200 pages + 800 chunks per document. 41 tests pass. Committed by Harshal with Slice 2.
 - 2026-12-20: hosting decided: Oracle Cloud Always Free, CPU only (D-015). Measured RAM: ~1 GB at startup, ~1.6 GB peak while converting a 53-page PDF.
 - 2026-12-20: GPU on the laptop, CPU on the server (D-023): `pyproject.toml` uses PyTorch's CUDA build on Windows and the CPU build on Linux/macOS (uv platform markers; `uv.lock` checked: `+cu132` for win32, `+cpu` for Linux); `embeddings.py` no longer forces the CPU; Docling already uses `auto`; `main.py` logs the device. Benchmark on the 53-page PDF: ~172 s CPU vs ~42 s GPU.
+- 2026-12-20: Slice 3 built (D-024):
+  - Backend: migration `c3d9f4a7b1e2` (`english` full-text), `rag/retriever.py` (one SQL query: vector + keyword + RRF; bge-reranker-base keeps 6), `rag/generator.py` (ChatGroq prompt, stream, title), `rag/web_search.py` (ddgs, Google first, 6 s cap), `POST /api/chats/{id}/messages` (SSE), `GET /api/models`, `dashboard/` (`GET /api/dashboard`), reranker loaded at startup. Libraries: `langchain-groq`, `ddgs`.
+  - Frontend: `chatsApi.ts` (`streamAnswer` with fetch, `getModels`), `MessageList.tsx` (react-markdown, citation buttons), `Composer.tsx` (web toggle, model picker, Send/Stop), `SourcesPanel.tsx`, `ChatPage.tsx`, Settings model picker, `dashboardApi.ts` + `DashboardPage.tsx`, `components/CommandPalette.tsx` (Ctrl/Cmd+K, Search button in the sidebar). Libraries: `react-markdown`, shadcn `command` (`cmdk`), `dialog`, `input-group`, `textarea`.
+  - Checked: 61 tests (new `test_rag.py`, `test_dashboard.py`, ask tests in `test_chats.py`), ruff, `alembic check`, `npm run build` + `lint`. Live on the dev data in a rolled-back transaction: "What are the limitations of BERT?" → right passages, first token 2.3 s (GPU), title made. Real HTTP on port 8001: SSE events, 400/422, Stop keeps the partial answer (saved 0.05 s after the abort). Browser (Edge via a throwaway Playwright): login, dashboard, Ctrl+K, new chat, upload → ready, answer with citation buttons, sources panel, Open file, Stop, Settings. Test chats were deleted.
+  - Found while testing: Llama models are gone from Groq; gpt-oss cites as `【1】` (the frontend accepts it); Bing-based search engines return relative `/go/v1/` links (filtered out); FastAPI's generator SSE left the stream paused on Stop (replaced, see D-024).
+- 2026-12-20: Slice 3 simplified (D-025, Harshal's choice):
+  - Streaming and Stop removed: `POST /api/chats/{id}/messages` returns `201 {question, answer, chat_title}`; both messages are saved together after Groq answers. Frontend: `askQuestion` RTK Query mutation (120 s timeout), "Thinking…" row, the question goes back into the box on an error.
+  - Reranker `cross-encoder/ms-marco-MiniLM-L6-v2` (replaces bge-reranker-base). `remark-gfm` for tables (+ table styles in `index.css`).
+  - Renames: `find_relevant_chunks`, `embed_question`, `generate_answer`, `generate_chat_title`, `get_groq_model`, `ask_question`, `QuestionRequest`, `AnswerResponse`; `QuestionBox.tsx` (was `Composer.tsx`), `ChatConversation`, `DisplayedMessage`. Landing copy no longer says the answer "streams".
+  - Checked: 60 tests, ruff, `alembic check`, `npm run lint` + `build`. Live in a rolled-back transaction: 6 sources, full answer with a table in 4.3 s (GPU), `created_at` filled.
+- 2026-12-20: UI polish (D-026): activity dashboard (backend `dashboard/` + `test_dashboard.py`, frontend `DashboardPage.tsx`), resizable sidebar (shadcn `resizable`, `react-resizable-panels`), one-click theme button, shadcn `select` model picker in `QuestionBox.tsx`, Ctrl+K searches chats only. Checked: 61 tests, ruff, lint, build; Edge (Playwright) on test ports: dashboard data, theme click, drag 256 → 375 px, collapse 64 px, width kept after reload, palette shows only chats, model menu, phone layout. Fixed while checking: the top bar filled the phone screen; a long file name overflowed the dashboard list.
 
 ## In progress (exact next step)
 
-- **Harshal:** stop the backend, then `cd backend && uv sync` (installs CUDA torch, ~2.5 GB), `uv run pytest`, start the backend: the log must say `Embedding model loaded on cuda:0`. Upload a PDF: a 53-page file should be ready in ~45 s. Then commit.
-- **Then:** plan Slice 3.
+- **Harshal:** `cd backend && uv sync && uv run alembic upgrade head` (the migration only rebuilds the keyword column; no re-upload needed), `uv run pytest`, then start the backend: the log must say `Embedding model loaded on cuda:0` and `Reranker loaded on cuda:0` (the first start downloads the MiniLM reranker, ~90 MB). `cd frontend && npm install && npm run dev`. Walk the Slice 3 checklist (below), then commit.
+- **Then:** plan Slice 4.
+
+Slice 3 checklist (browser):
+- Ask in a chat with a ready PDF: the question shows with "Thinking…", then the whole answer; a table renders as a table; `[1]` opens the sources panel at that passage; "Open file" opens the PDF at the cited page.
+- First answer renames the chat in the sidebar and header; a second answer keeps the name.
+- Stop the backend and ask: a toast, and the question is back in the box.
+- Web toggle on: web sources appear after the document sources (when the web search finds something).
+- Pick another model, reload: still selected. Settings shows the same choice.
+- Chat without documents and web off: the box is disabled with a hint.
+- Dashboard: numbers match; the chart shows today's questions; most used documents and "Needs attention" link to their chats. Ctrl+K finds a chat by part of its title (no actions).
+- Sidebar: drag its edge wider/narrower, drag it very narrow to collapse, reload: same width. The theme button switches in one click (sidebar and landing page).
+- Model picker in the question box: a clean menu with full names.
 
 ## Slices
 
@@ -31,14 +53,14 @@ Rules: each slice works from UI to API to DB and is testable in the browser; fre
    - Backend: `backend/` with uv, `core/` (config, database, errors), all 5 tables in the first Alembic migration (pgvector, indexes), auth (register, login, me; JWT + Argon2id), `GET /api/health`, pytest, `scripts/seed.py`.
    - Frontend: Vite + React 19 + Tailwind 4 + shadcn/ui, router + guards, RTK Query base API, login/register pages, `AppLayout`, dashboard placeholder, settings (theme), 404.
 2. **Chats + documents** (done, committed): chats CRUD + sidebar; Supabase signed upload → complete → Docling → chunks → bge-base embeddings → pgvector; status polling; view-url; delete.
-3. **Full application** (the last feature slice):
-   - Ask: hybrid search (pgvector + full-text) + RRF + reranker, Groq streaming over SSE, citations + sources panel, web search toggle, model picker, auto title, stop.
+3. **Full application** (built 2026-12-20, waiting for Harshal's check and commit):
+   - Ask: hybrid search (pgvector + full-text) + RRF + reranker, Groq answer (whole, D-025), citations + sources panel, web search toggle, model picker, auto title.
    - Dashboard endpoint + page, Ctrl+K palette.
    - Input from the 2026-12-20 walkthrough: the `simple` full-text config with all-words matching found 0 hits for "What are the limitations of BERT?", and any-word matching ranked stopword noise first, so keyword search needs stopword handling (options when planning), and the reranker is needed to fix the RRF order.
 4. **Deployment + eval + speed check**:
    - Oracle Always Free VM (D-015): check torch + Docling on ARM first; Postgres + pgvector, HTTPS, the frontend build, environment variables.
    - `seed.py`: a sample chat with documents already indexed, for demos.
-   - `scripts/eval_retrieval.py` with a question set (also decides the reranker question in D-010).
+   - `scripts/eval_retrieval.py` with a question set (also checks the MiniLM reranker, D-025).
    - Speed check: first token in about 2 s (spec 5.2) on the server's CPU.
    - README rewrite.
 
@@ -47,5 +69,9 @@ Rules: each slice works from UI to API to DB and is testable in the browser; fre
 - The README still describes the old app; rewritten in Slice 4.
 - Indexing runs inside the API process (BackgroundTasks). Every `fastapi dev` reload restarts it, so a document that is indexing while you edit backend code becomes `failed` ("interrupted"); upload it again.
 - The chat list is hidden on small screens (top bar only); reach chats from desktop for now. The Slice 3 dashboard lists recent chats.
-- Groq free-tier limits are changing (reports of ~100 requests per day per model from 2026-12-14). Check the Limits page in the Groq console before Slice 3.
+- Groq free-tier limits are changing (reports of ~100 requests per day per model from 2026-12-14). A 429 shows "The AI service is busy". Each answer also makes a title call while the chat is "New chat".
+- Web search is scraped (ddgs) and flaky: in tests about half the questions found no usable web result within 6 s; the answer then uses the documents only, without telling the user.
+- The console shows "Encountered a script tag while rendering React component": probably from `next-themes` (its theme script) with React 19, not from Slice 3. Harmless.
+- The frontend bundle is ~960 kB (Vite warns above 500 kB). Code-splitting can wait.
+- The shadcn components import `cn` from the `cn` npm package instead of `@/lib/utils` (as the existing ones already did).
 - Docling with OCR off loses formulas that are images (a perplexity formula slide came out empty) and keeps odd bullet glyphs (`�`) from some fonts. Accepted for now (D-008).

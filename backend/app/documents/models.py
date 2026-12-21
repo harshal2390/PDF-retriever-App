@@ -76,7 +76,8 @@ class DocumentChunk(Base):
     page_number: Mapped[int | None] = mapped_column(Integer)  # PDFs only
     embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIMENSIONS))
     # Filled by Postgres from `content` on every insert/update; code never writes it.
-    # 'simple' = no language-specific stemming, so it works for any language.
+    # 'english' drops stopwords and stems words ("limitations" → "limit"), so a question
+    # matches the words that matter (D-024).
     search_vector: Mapped[str] = mapped_column(
-        TSVECTOR, Computed("to_tsvector('simple', content)", persisted=True)
+        TSVECTOR, Computed("to_tsvector('english', content)", persisted=True)
     )

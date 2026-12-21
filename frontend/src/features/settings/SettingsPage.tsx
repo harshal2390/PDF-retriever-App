@@ -1,9 +1,12 @@
-import { Monitor, Moon, Sun } from 'lucide-react';
+import { CheckIcon, Monitor, Moon, Sun } from 'lucide-react';
 import { useTheme } from 'next-themes';
+import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { useGetMeQuery } from '@/features/auth/authApi';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { useGetMeQuery } from '@/features/auth/authApi';
+import { MODEL_STORAGE_KEY, useGetModelsQuery } from '@/features/chats/chatsApi';
+import { cn } from '@/lib/utils';
 
 const THEMES = [
   { value: 'light', label: 'Light', icon: Sun },
@@ -11,14 +14,53 @@ const THEMES = [
   { value: 'system', label: 'System', icon: Monitor },
 ];
 
-/** Theme (saved in the browser by next-themes) and account details. The default model comes in Slice 3. */
+/** Default answer model and theme (both saved in this browser only), and account details. */
 export default function SettingsPage() {
   const { data: user } = useGetMeQuery();
   const { theme, setTheme } = useTheme();
+  const { data: modelList } = useGetModelsQuery();
+  const [savedModel, setSavedModel] = useState(() => localStorage.getItem(MODEL_STORAGE_KEY));
+  const activeModel =
+    savedModel && modelList?.models.includes(savedModel) ? savedModel : modelList?.default;
 
   return (
     <div className="mx-auto grid max-w-2xl gap-6 p-6 md:p-10">
       <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Answer model</CardTitle>
+          <CardDescription>
+            Used for new questions. You can also switch it in the question box. Saved in this
+            browser.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-2">
+          {modelList?.models.map((name) => (
+            <button
+              key={name}
+              type="button"
+              onClick={() => {
+                localStorage.setItem(MODEL_STORAGE_KEY, name);
+                setSavedModel(name);
+              }}
+              aria-pressed={name === activeModel}
+              className={cn(
+                'flex items-center justify-between rounded-lg border px-3 py-2 text-left text-sm transition-colors hover:bg-muted',
+                name === activeModel && 'border-primary/60 bg-primary/5',
+              )}
+            >
+              <span>
+                {name}
+                {name === modelList.default && (
+                  <span className="ml-2 text-xs text-muted-foreground">default</span>
+                )}
+              </span>
+              {name === activeModel && <CheckIcon className="size-4 text-primary" />}
+            </button>
+          ))}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

@@ -8,8 +8,7 @@ our GTX 1650), otherwise on the CPU (~140-170 ms), which is 10x faster than
 Qwen3-Embedding-0.6B was (D-022, D-023). It is loaded once (at startup, see main.py).
 
 Chunks and questions are embedded differently on purpose: bge expects a short
-instruction in front of a search question and plain text for passages. Questions are
-embedded in Slice 3 (retriever.py).
+instruction in front of a search question and plain text for passages.
 """
 
 from functools import cache
@@ -17,6 +16,8 @@ from functools import cache
 from sentence_transformers import SentenceTransformer
 
 EMBEDDING_MODEL_NAME = "BAAI/bge-base-en-v1.5"
+# bge's own instruction for search questions (from the model card). Passages get no instruction.
+QUERY_INSTRUCTION = "Represent this sentence for searching relevant passages: "
 
 
 @cache
@@ -34,3 +35,9 @@ def embed_documents(texts: list[str]) -> list[list[float]]:
     """
     vectors = get_embedding_model().encode(texts, batch_size=16, normalize_embeddings=True)
     return vectors.tolist()
+
+
+def embed_question(question: str) -> list[float]:
+    """The vector of a search question (blocking, like embed_documents: call it from a thread)."""
+    vector = get_embedding_model().encode(QUERY_INSTRUCTION + question, normalize_embeddings=True)
+    return vector.tolist()

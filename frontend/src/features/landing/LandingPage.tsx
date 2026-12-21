@@ -47,7 +47,7 @@ const STEPS: { icon: LucideIcon; title: string; text: string }[] = [
   {
     icon: MessageSquareQuoteIcon,
     title: 'Ask in plain language',
-    text: 'Ask anything about your files. The answer streams in within seconds, in your language.',
+    text: 'Ask anything about your files. You get the answer in seconds, in your language.',
   },
   {
     icon: SearchCheckIcon,
@@ -216,7 +216,7 @@ function ProductPreview() {
 
       <div className="absolute -bottom-5 -left-2 hidden items-center gap-2 rounded-full border bg-card px-4 py-2 text-sm shadow-lg sm:flex md:-left-8">
         <ZapIcon className="size-4 text-primary" />
-        Answer streamed in <span className="font-semibold">1.8 s</span>
+        Answered in <span className="font-semibold">3 s</span>
       </div>
     </div>
   );

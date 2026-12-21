@@ -25,7 +25,17 @@ class Settings(BaseSettings):
     # The only origin allowed to call the API from a browser (CORS).
     frontend_url: str = "http://localhost:5173"
 
+    # Groq (D-011, D-024). A question may only use a model from this list; the frontend
+    # reads it with GET /api/models. In .env, a list is written as JSON: ["a", "b"].
     groq_api_key: str = ""
+    groq_models: list[str] = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"]
+    groq_default_model: str = "openai/gpt-oss-120b"
+    groq_title_model: str = "openai/gpt-oss-20b"  # titles are short: the smallest, fastest model
+
+    # Cross-encoder that re-scores the search candidates (D-025). Runs locally like the embeddings.
+    # MiniLM: small and English-only, ~8x faster than bge-reranker-base on a CPU, and it ranked
+    # better on our test question.
+    reranker_model: str = "cross-encoder/ms-marco-MiniLM-L6-v2"
 
     # Supabase Storage (D-006). The secret key bypasses storage rules, so it stays
     # on the server; the browser only ever gets short-lived signed URLs.

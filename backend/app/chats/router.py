@@ -6,7 +6,7 @@ from fastapi import APIRouter, status
 
 from app.auth.dependencies import CurrentUser
 from app.chats import service
-from app.chats.schemas import ChatDetailResponse, ChatResponse, ChatUpdate
+from app.chats.schemas import AnswerResponse, ChatDetailResponse, ChatResponse, ChatUpdate, QuestionRequest
 from app.core.database import DbSession
 
 router = APIRouter(prefix="/api/chats", tags=["chats"])
@@ -40,3 +40,13 @@ async def rename_chat(chat_id: uuid.UUID, data: ChatUpdate, user: CurrentUser, d
 async def delete_chat(chat_id: uuid.UUID, user: CurrentUser, db: DbSession) -> None:
     """Delete the chat with its documents, files and messages."""
     await service.delete_chat(db, user, chat_id)
+
+
+@router.post("/{chat_id}/messages", status_code=status.HTTP_201_CREATED)
+async def ask_question(
+    chat_id: uuid.UUID, data: QuestionRequest, user: CurrentUser, db: DbSession
+) -> AnswerResponse:
+    """Ask a question; returns the saved question and answer once Groq has finished.
+    404 not my chat, 400 no ready document and web search off, 422 unknown model,
+    429 Groq's limit reached, 502 Groq failed."""
+    return await service.ask_question(db, user, chat_id, data)
