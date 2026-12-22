@@ -7,7 +7,7 @@ DocuMind AI is a document chat app: a user creates chats, uploads PDF, Word, Mar
 - Backend: Python 3.12, uv, FastAPI (async), SQLAlchemy 2.0 async + asyncpg, Alembic, pydantic-settings
 - Database: PostgreSQL 18 + pgvector (5 tables: users, chats, documents, document_chunks, messages)
 - Auth: single JWT access token in localStorage (PyJWT), Argon2id passwords (pwdlib), no refresh token (D-004)
-- RAG: Docling (OCR off) + HybridChunker, bge-base-en-v1.5 embeddings (local, D-022), hybrid search + RRF, bge-reranker-base, Groq via LangChain, ddgs web search. Local models run on the GPU when there is one, otherwise the CPU (D-023)
+- RAG: Docling (OCR off) + HybridChunker, bge-base-en-v1.5 embeddings (local, D-022), hybrid search + RRF,ms-marco-MiniLM-L6-v2, Groq via LangChain, ddgs web search. Local models run on the GPU when there is one, otherwise the CPU (D-023)
 - File storage: Supabase Storage, private bucket, signed upload/view URLs (D-006)
 - Frontend: React 19 + TypeScript + Vite, react-router, Redux Toolkit + RTK Query (through one axios instance), Tailwind CSS 4 + shadcn/ui, react-hook-form (built-in rules), sonner, react-markdown. Same patterns as FreelanceHub (D-019)
 - Tests: pytest + httpx (backend; LLM, embeddings and storage mocked)
@@ -49,7 +49,7 @@ Frontend (`frontend/src`), organised by feature:
 Keep it simple:
 
 - One file per feature per layer. No tiny helper files or one-line functions: keep a step inside the main function that uses it, and extract only when several places need it (D-018).
-- Every file starts with a short comment saying what it holds. Comments explain *why*, not what the code obviously does.
+- Every file starts with a short comment saying what it holds. Comments explain _why_, not what the code obviously does.
 - Routers hold no logic. Services never touch `Request`/`Response`. Never run CPU-heavy work directly in `async def` (use a thread).
 - Errors: raise `AppError(status, detail)`; the frontend shows `detail` in a toast, field errors under the input (D-014).
 

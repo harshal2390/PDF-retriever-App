@@ -2,7 +2,7 @@
 
 ## Where we are
 
-Spec v1.3, decisions D-001 to D-026, flows in `docs/flow.md`. Slices 1 and 2 and the GPU change (D-023) are committed. Slice 3 is built, simplified (D-025: whole answers, no streaming or Stop, MiniLM reranker, tables) and checked, but **not committed**: it waits for Harshal's check and commit. Next: Slice 4.
+Spec v1.4, decisions D-001 to D-029, flows in `docs/flow.md`. Slices 1-3 and the follow-up fixes up to D-027 are committed (412add5 and later). D-028 (reranker cutoff, BM25) and D-029 (Tavily, phone menu, lazy pages) are built and checked, **not committed**. Next: Harshal adds a Tavily key and checks, then Slice 4.
 
 ## Done
 
@@ -30,7 +30,14 @@ Spec v1.3, decisions D-001 to D-026, flows in `docs/flow.md`. Slices 1 and 2 and
 
 - 2026-12-21 (D-027): citations show as superscripts after the punctuation ("views.⁷ ⁹"); fixed answers showing above their question (both messages had the same `created_at`), with a test, and the 3 tied answers in the dev database. Checked: 61 tests, ruff, lint, build; Edge screenshots of the two reported answers; the OS chat now shows question → answer. Prompt rule added: a citation on every list item and table row (live: 6/6 answers cited every item or row).
 
+- 2026-12-21: learning lab `backend/scripts/explore_search.py`: prints every search stage for one question (keyword query, vector top 20, keyword top 20, RRF sums, reranker before/after) and checks the real retriever picks the same 6. Run without arguments to list chats. Checked on "types of operating systems" and "What are the limitations of BERT?": same 6 ✓. Also fixed the `ingest.py` top comment (headings are embedded one per line, not joined with " > ").
+
+- 2026-12-22 (D-028): reranker scores shown 0-100, passages below 10 dropped (`RERANKER_MIN_SCORE`); keyword search ranked with BM25 written in SQL. `scripts/explore_search.py` shows both. Checked: tests, explore script on 4 real questions ("capital of France?" now sends no passages), script and app agree.
+- 2026-12-22 (D-029): web search through Tavily (`tavily-python`, `TAVILY_API_KEY`; `ddgs` removed); phone menu (shadcn `sheet`; the sidebar is now always a column, desktop in the resizable panel, phones in the slide-out menu); pages and layouts load lazily (first download 1,049 kB → 503 kB). Checked: 66 tests, ruff, lint, build; Edge on test ports: phone menu opens, closes when a chat is picked, Search opens the palette; desktop resize/collapse unchanged; every page loads. **Not checked live: Tavily (no key yet).**
+
 ## In progress (exact next step)
+
+- **Harshal:** get a free key at tavily.com, put `TAVILY_API_KEY=...` in `backend/.env`, `uv sync` and `npm install` (new: `tavily-python`, shadcn `sheet`; removed: `ddgs`), restart, ask a question with the Web toggle on: web sources should appear after the document sources. Then commit.
 
 - **Harshal:** `cd backend && uv sync && uv run alembic upgrade head` (the migration only rebuilds the keyword column; no re-upload needed), `uv run pytest`, then start the backend: the log must say `Embedding model loaded on cuda:0` and `Reranker loaded on cuda:0` (the first start downloads the MiniLM reranker, ~90 MB). `cd frontend && npm install && npm run dev`. Walk the Slice 3 checklist (below), then commit.
 - **Then:** plan Slice 4.
@@ -70,10 +77,9 @@ Rules: each slice works from UI to API to DB and is testable in the browser; fre
 
 - The README still describes the old app; rewritten in Slice 4.
 - Indexing runs inside the API process (BackgroundTasks). Every `fastapi dev` reload restarts it, so a document that is indexing while you edit backend code becomes `failed` ("interrupted"); upload it again.
-- The chat list is hidden on small screens (top bar only); reach chats from desktop for now. The Slice 3 dashboard lists recent chats.
 - Groq free-tier limits are changing (reports of ~100 requests per day per model from 2026-12-14). A 429 shows "The AI service is busy". Each answer also makes a title call while the chat is "New chat".
-- Web search is scraped (ddgs) and flaky: in tests about half the questions found no usable web result within 6 s; the answer then uses the documents only, without telling the user.
+- Web search (Tavily free plan): 1,000 credits a month, 1 per basic search. Out of credits or no key → documents only, logged as a warning but not shown to the user.
 - The console shows "Encountered a script tag while rendering React component": probably from `next-themes` (its theme script) with React 19, not from Slice 3. Harmless.
-- The frontend bundle is ~960 kB (Vite warns above 500 kB). Code-splitting can wait.
+- The first JS download is 503 kB after lazy pages (Vite still warns above 500 kB): React, Redux, the router and the UI base. Fine for now.
 - The shadcn components import `cn` from the `cn` npm package instead of `@/lib/utils` (as the existing ones already did).
 - Docling with OCR off loses formulas that are images (a perplexity formula slide came out empty) and keeps odd bullet glyphs (`�`) from some fonts. Accepted for now (D-008).

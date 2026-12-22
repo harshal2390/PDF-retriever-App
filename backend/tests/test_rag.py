@@ -1,4 +1,4 @@
-"""The RAG engine: hybrid search on the real database, and how the prompt is built.
+"""The RAG engine: hybrid search on the real database, the web search, and how the prompt is built.
 
 Search tests insert chunks with hand-made vectors, so which chunk is "nearest" is known
 exactly. The embedding model and the reranker are fakes (the real ones are slow and
@@ -7,13 +7,14 @@ not what these tests check); the SQL (vector search, full-text, RRF, filters) is
 
 import math
 import uuid
+from types import SimpleNamespace
 
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.documents.models import EMBEDDING_DIMENSIONS, Document, DocumentChunk
-from app.rag import embeddings, generator, retriever
+from app.rag import embeddings, generator, retriever, web_search
 
 
 def direction(angle_degrees: float) -> list[float]:
@@ -134,6 +135,33 @@ async def test_keyword_search_ignores_stopwords_and_matches_word_forms(
     }
 
 
+async def test_keyword_search_ranks_rare_words_above_common_ones(
+    client: AsyncClient, auth_headers: dict, db_session: AsyncSession, reranker: FakeReranker, monkeypatch
+):
+    # 1 candidate per search: the vector search takes the filler, the keyword search's best
+    # chunk is the other one returned.
+    monkeypatch.setattr(retriever, "CANDIDATES_PER_SEARCH", 1)
+    user_id, chat_id = await make_chat(client, auth_headers)
+    await add_document(
+        db_session,
+        user_id,
+        chat_id,
+        [
+            ("Nearest filler text.", 0),
+            ("The table lists every table and table column.", 80),  # common word, 3 times
+            ("Truncate removes rows.", 82),  # the rare word, once
+            ("Create table syntax.", 84),
+            ("Drop table syntax.", 86),
+            ("Alter table syntax.", 88),
+        ],
+    )
+
+    results = await retriever.find_relevant_chunks(db_session, chat_id, "truncate table")
+
+    # BM25: "table" is in 4 of 6 chunks, so it counts little even 3 times; "truncate" is in 1.
+    assert {chunk["content"] for chunk in results} == {"Nearest filler text.", "Truncate removes rows."}
+
+
 async def test_chunk_found_by_both_searches_ranks_first(
     client: AsyncClient, auth_headers: dict, db_session: AsyncSession, reranker: FakeReranker
 ):
@@ -196,6 +224,30 @@ async def test_reranker_decides_the_final_order_and_keeps_six(
     assert len(reranker.pairs) == 10  # every candidate was scored
 
 
+async def test_reranker_drops_passages_below_the_minimum_score(
+    client: AsyncClient, auth_headers: dict, db_session: AsyncSession, reranker: FakeReranker
+):
+    user_id, chat_id = await make_chat(client, auth_headers)
+    await add_document(db_session, user_id, chat_id, [("Relevant", 0), ("Borderline", 1), ("Unrelated", 2)])
+    # Raw scores → 0-100: 3.0 → 95, -2.0 → 12 (just above the default cutoff of 10), -6.0 → 0.2.
+    reranker.scores = {"Relevant": 3.0, "Borderline": -2.0, "Unrelated": -6.0}
+
+    results = await retriever.find_relevant_chunks(db_session, chat_id, "anything")
+
+    assert [chunk["content"] for chunk in results] == ["Relevant", "Borderline"]
+
+    # Nothing relevant: no passages at all, so the model says the documents don't answer it.
+    reranker.scores = {"Relevant": -5.0, "Borderline": -7.0, "Unrelated": -9.0}
+    assert await retriever.find_relevant_chunks(db_session, chat_id, "anything") == []
+
+
+def test_relevance_scale_is_0_to_100():
+    assert retriever.to_relevance(0) == 50
+    assert round(retriever.to_relevance(2), 1) == 88.1
+    assert round(retriever.to_relevance(-2), 1) == 11.9
+    assert 0 < retriever.to_relevance(-12) < 0.01 and 99.99 < retriever.to_relevance(12) < 100
+
+
 async def test_search_in_chat_without_chunks_returns_nothing(
     client: AsyncClient, auth_headers: dict, db_session: AsyncSession, reranker: FakeReranker
 ):
@@ -203,6 +255,61 @@ async def test_search_in_chat_without_chunks_returns_nothing(
 
     assert await retriever.find_relevant_chunks(db_session, chat_id, "anything") == []
     assert reranker.pairs == []
+
+
+# ---------- web search ----------
+
+
+class FakeTavily:
+    """Stands in for AsyncTavilyClient: returns `results`, or raises `error`."""
+
+    def __init__(self, results=None, error: Exception | None = None) -> None:
+        self.results = results or []
+        self.error = error
+        self.calls: list[dict] = []
+
+    async def search(self, query, **options):
+        self.calls.append({"query": query, **options})
+        if self.error:
+            raise self.error
+        return {"results": self.results}
+
+
+def use_tavily(monkeypatch: pytest.MonkeyPatch, fake: FakeTavily, api_key: str = "tvly-test") -> None:
+    monkeypatch.setattr(web_search, "get_settings", lambda: SimpleNamespace(tavily_api_key=api_key))
+    monkeypatch.setattr(web_search, "get_tavily_client", lambda: fake)
+
+
+async def test_web_search_returns_three_results_with_real_links(monkeypatch: pytest.MonkeyPatch):
+    fake = FakeTavily(
+        [
+            {"title": "BERT paper", "url": "https://arxiv.org/abs/1810.04805", "content": "BERT reads 512."},
+            {"title": "", "url": "http://example.com/bert", "content": "More."},  # no title: url instead
+            {"title": "Not a link", "url": "/relative/path", "content": "Dropped."},
+            {"title": "Fourth", "url": "https://four.test", "content": "Kept as the third."},
+            {"title": "Fifth", "url": "https://five.test", "content": "One too many."},
+        ]
+    )
+    use_tavily(monkeypatch, fake)
+
+    results = await web_search.search_web("BERT limits")
+
+    assert results == [
+        {"title": "BERT paper", "url": "https://arxiv.org/abs/1810.04805", "content": "BERT reads 512."},
+        {"title": "http://example.com/bert", "url": "http://example.com/bert", "content": "More."},
+        {"title": "Fourth", "url": "https://four.test", "content": "Kept as the third."},
+    ]
+    assert fake.calls == [{"query": "BERT limits", "search_depth": "basic", "max_results": 3, "timeout": 6}]
+
+
+async def test_web_search_failure_or_missing_key_gives_no_results(monkeypatch: pytest.MonkeyPatch):
+    use_tavily(monkeypatch, FakeTavily(error=RuntimeError("out of credits")))
+    assert await web_search.search_web("BERT") == []
+
+    fake = FakeTavily([{"title": "x", "url": "https://x.test", "content": "y"}])
+    use_tavily(monkeypatch, fake, api_key="")
+    assert await web_search.search_web("BERT") == []
+    assert fake.calls == []  # no key: Tavily is not even called
 
 
 # ---------- prompt ----------

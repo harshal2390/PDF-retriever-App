@@ -1,6 +1,6 @@
 # DocuMind AI — Product Spec
 
-> Version 1.3 (2026-12-20: activity dashboard, resizable sidebar, one-click theme, search-only quick search, D-026). Version 1.2 (2026-12-20: whole answers instead of streaming, MiniLM reranker, Markdown tables, D-025). Version 1.1 (2026-12-20: Slice 3 details, D-024). Version 1.0: 2026-12-18. Decisions behind this spec are in `docs/decisions.md` (D-numbers). Step-by-step flows are in `docs/flow.md`.
+> Version 1.4 (2026-12-22: reranker cutoff, BM25 keyword ranking, Tavily web search, phone menu, D-028, D-029). Version 1.3 (2026-12-20: activity dashboard, resizable sidebar, one-click theme, search-only quick search, D-026). Version 1.2 (2026-12-20: whole answers instead of streaming, MiniLM reranker, Markdown tables, D-025). Version 1.1 (2026-12-20: Slice 3 details, D-024). Version 1.0: 2026-12-18. Decisions behind this spec are in `docs/decisions.md` (D-numbers). Step-by-step flows are in `docs/flow.md`.
 
 ## 1. What it is
 
@@ -24,7 +24,7 @@ Core idea: **upload → index → ask → answer with verifiable citations.**
 ### 3.2 Chats
 
 - Create, rename, delete a chat. Deleting a chat deletes its documents (files and chunks) and messages.
-- Sidebar: one flat list of chats, most recently active first. On desktop its width can be dragged (200–420 px) or collapsed to icons; the width is remembered in the browser (D-026). The theme button in the sidebar and on the landing page switches light ↔ dark in one click.
+- Sidebar: one flat list of chats, most recently active first. On desktop its width can be dragged (200–420 px) or collapsed to icons; the width is remembered in the browser (D-026). On phones a top bar's menu button slides the same sidebar in from the left (D-029). The theme button in the sidebar and on the landing page switches light ↔ dark in one click.
 - A new chat is titled "New chat" until the first answer gives it a short automatic title (3–5 words).
 
 ### 3.3 Documents (belong to one chat, D-001)
@@ -87,9 +87,9 @@ Core idea: **upload → index → ask → answer with verifiable citations.**
 
 1. Check: chat is mine (404), model allowed (422), something to search (400).
 2. Embed the question (with bge's query instruction).
-3. **Hybrid search** inside this chat's ready documents: top 20 by vector similarity (pgvector, cosine) + top 20 by keywords (Postgres full-text, `english` config: stopwords dropped, words stemmed, a chunk matches if it has **any** of the question's words, D-024), merged with **Reciprocal Rank Fusion**.
-4. **Rerank** the merged candidates (up to 40) with a cross-encoder (`cross-encoder/ms-marco-MiniLM-L6-v2`, D-025); keep the best **6**.
-5. If web search is on: add 3 web results (DuckDuckGo). The web search runs at the same time as steps 2-4.
+3. **Hybrid search** inside this chat's ready documents: top 20 by vector similarity (pgvector, cosine) + top 20 by keywords (`english` config: stopwords dropped, words stemmed, a chunk matches if it has **any** of the question's words, D-024; ranked with **BM25** written in SQL, D-028), merged with **Reciprocal Rank Fusion**.
+4. **Rerank** the merged candidates (up to 40) with a cross-encoder (`cross-encoder/ms-marco-MiniLM-L6-v2`, D-025), scores shown 0-100; drop passages below **10** and keep at most the best **6** (D-028). If none pass, the model gets no document passages and says the documents don't contain the answer.
+5. If web search is on: add 3 web results (Tavily search API, D-029; without a key or on failure, documents only). The web search runs at the same time as steps 2-4.
 6. Build the prompt: system rules + numbered sources + last 6 messages + question.
 7. Ask Groq for the whole answer.
 8. While the chat is still titled "New chat", generate the title from the question and answer.
@@ -230,7 +230,7 @@ Every error body: `{"detail": "Readable message"}`; validation errors add `"fiel
 
 ## 11. Tech stack
 
-- **Backend:** Python 3.12, uv, FastAPI (async), SQLAlchemy 2.0 async + asyncpg, Alembic, pydantic-settings, PyJWT, pwdlib (Argon2), Supabase Python client (storage), Docling, LangChain (Groq chat model, prompts), sentence-transformers (embeddings + reranker, D-021) on PyTorch: CUDA build on Windows, CPU build on Linux, device picked at runtime (D-023), ddgs (web search). Tests: pytest + httpx; lint/format: ruff.
+- **Backend:** Python 3.12, uv, FastAPI (async), SQLAlchemy 2.0 async + asyncpg, Alembic, pydantic-settings, PyJWT, pwdlib (Argon2), Supabase Python client (storage), Docling, LangChain (Groq chat model, prompts), sentence-transformers (embeddings + reranker, D-021) on PyTorch: CUDA build on Windows, CPU build on Linux, device picked at runtime (D-023), tavily-python (web search, D-029). Tests: pytest + httpx; lint/format: ruff.
 - **Frontend:** React 19 + TypeScript + Vite, react-router, Redux Toolkit + RTK Query, Tailwind CSS 4 + shadcn/ui, react-hook-form, sonner, react-markdown + remark-gfm (tables), axios (one instance; RTK Query uses it through `axiosBaseQuery`; asking a question is an RTK Query mutation with a 120 s timeout).
 - **Services:** PostgreSQL 18 + pgvector, Supabase Storage, Groq API.
 - **Hosting:** Oracle Cloud Always Free VM, CPU only (D-015), set up in Slice 4.

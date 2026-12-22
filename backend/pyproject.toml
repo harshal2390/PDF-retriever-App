@@ -6,7 +6,6 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.20.1",
     "asyncpg>=0.32.0",
-    "ddgs>=9.16.1",
     "docling>=2.159.1",
     "fastapi[standard]>=0.168.3",
     "langchain-groq>=1.2.1",
@@ -17,6 +16,7 @@ dependencies = [
     "sentence-transformers>=6.3.0",
     "sqlalchemy[asyncio]>=2.1.10",
     "supabase>=2.34.3",
+    "tavily-python>=0.8.5",
     "torch>=2.16.0",
     "torchvision>=0.29.2",
 ]

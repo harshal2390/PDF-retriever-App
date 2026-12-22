@@ -1,17 +1,33 @@
 import { Loader2Icon } from 'lucide-react';
+import { lazy, Suspense, type ComponentType } from 'react';
 import { createBrowserRouter, Link, Navigate, Outlet, useLocation } from 'react-router';
-import AppLayout from '@/components/AppLayout';
 import { Button } from '@/components/ui/button';
 import { useGetMeQuery } from '@/features/auth/authApi';
-import AuthLayout from '@/features/auth/AuthLayout';
 import { selectIsLoggedIn } from '@/features/auth/authSlice';
-import LoginPage from '@/features/auth/LoginPage';
-import RegisterPage from '@/features/auth/RegisterPage';
-import ChatPage from '@/features/chats/ChatPage';
-import DashboardPage from '@/features/dashboard/DashboardPage';
-import LandingPage from '@/features/landing/LandingPage';
-import SettingsPage from '@/features/settings/SettingsPage';
 import { useAppSelector } from './store';
+
+/** Shown while a page's code or the user's account is loading. */
+function PageSpinner() {
+  return (
+    <div className="flex min-h-svh items-center justify-center">
+      <Loader2Icon className="size-6 animate-spin text-muted-foreground" />
+    </div>
+  );
+}
+
+/**
+ * Each page (and the two layouts) is downloaded only when it is first opened (React lazy),
+ * so the landing page doesn't load the chat page, Markdown or the sidebar. Vite puts each in
+ * its own file. The spinner shows during that first download.
+ */
+function lazyPage(load: () => Promise<{ default: ComponentType }>) {
+  const Page = lazy(load);
+  return (
+    <Suspense fallback={<PageSpinner />}>
+      <Page />
+    </Suspense>
+  );
+}
 
 /**
  * Only for logged-in users. Without a token: go to /login (and come back here after).
@@ -24,13 +40,7 @@ function ProtectedRoute() {
   const { isLoading, isError, refetch } = useGetMeQuery(undefined, { skip: !isLoggedIn });
 
   if (!isLoggedIn) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
-  if (isLoading) {
-    return (
-      <div className="flex min-h-svh items-center justify-center">
-        <Loader2Icon className="size-6 animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
+  if (isLoading) return <PageSpinner />;
   if (isError) {
     return (
       <div className="flex min-h-svh flex-col items-center justify-center gap-3">
@@ -67,15 +77,15 @@ function NotFoundPage() {
 }
 
 export const router = createBrowserRouter([
-  { path: '/', element: <LandingPage /> },
+  { path: '/', element: lazyPage(() => import('@/features/landing/LandingPage')) },
   {
     element: <GuestRoute />,
     children: [
       {
-        element: <AuthLayout />,
+        element: lazyPage(() => import('@/features/auth/AuthLayout')),
         children: [
-          { path: '/login', element: <LoginPage /> },
-          { path: '/register', element: <RegisterPage /> },
+          { path: '/login', element: lazyPage(() => import('@/features/auth/LoginPage')) },
+          { path: '/register', element: lazyPage(() => import('@/features/auth/RegisterPage')) },
         ],
       },
     ],
@@ -84,11 +94,17 @@ export const router = createBrowserRouter([
     element: <ProtectedRoute />,
     children: [
       {
-        element: <AppLayout />,
+        element: lazyPage(() => import('@/components/AppLayout')),
         children: [
-          { path: '/dashboard', element: <DashboardPage /> },
-          { path: '/chats/:chatId', element: <ChatPage /> },
-          { path: '/settings', element: <SettingsPage /> },
+          {
+            path: '/dashboard',
+            element: lazyPage(() => import('@/features/dashboard/DashboardPage')),
+          },
+          { path: '/chats/:chatId', element: lazyPage(() => import('@/features/chats/ChatPage')) },
+          {
+            path: '/settings',
+            element: lazyPage(() => import('@/features/settings/SettingsPage')),
+          },
         ],
       },
     ],

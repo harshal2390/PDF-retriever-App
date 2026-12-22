@@ -10,7 +10,8 @@ Why these settings (see docs/decisions.md):
   citations. Size is counted in tokens of the embedding model, at most 400, so the
   question + chunk still fit the reranker's 512-token limit (Slice 3).
 - No overlap: cuts fall at natural boundaries, and each chunk is embedded with its
-  heading path in front ("Termination > Notice\n..."), which gives it context.
+  headings in front, one per line ("Termination\nNotice\n..."), which gives it context.
+  The stored `heading` column joins them with " > " instead, for display.
 
 Docling and the embedding model are heavy (on the GPU when there is one, else the CPU,
 D-023), so they run in a worker thread, one document at a time: the API stays

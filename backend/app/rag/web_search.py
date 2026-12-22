@@ -1,19 +1,17 @@
-"""Web search for questions asked with the web toggle on (D-011): 3 results through the ddgs
-library, which reads public search engines' result pages. Free and needs no API key.
+"""Web search for questions asked with the web toggle on (D-011, D-029): 3 results from
+Tavily, a search API built for AI apps. Each result comes with the relevant text of the page,
+not only a short snippet. Free plan: 1,000 credits a month; a basic search costs 1.
 
-The web is an extra source, never a requirement: if the search fails, finds nothing or
-takes longer than 6 seconds, the answer is built from the documents alone.
-
-Why Google first (checked 2026-12-20): Bing-based engines now return relative redirect
-links ("/go/v1/...") that ddgs can't turn into real URLs, and several engines often find
-nothing. ddgs' Google engine keeps only real links; "auto" (all engines) is the fallback.
-Results without a real http(s) link are dropped, so every web source can be opened.
+The web is an extra source, never a requirement: without an API key, or if the search fails
+or takes longer than 6 seconds, the answer is built from the documents alone.
 """
 
-import asyncio
 import logging
+from functools import cache
 
-from ddgs import DDGS
+from tavily import AsyncTavilyClient
+
+from app.core.config import get_settings
 
 logger = logging.getLogger("documind")
 
@@ -21,34 +19,31 @@ WEB_RESULTS = 3
 TIMEOUT_SECONDS = 6
 
 
+@cache
+def get_tavily_client() -> AsyncTavilyClient:
+    """One client for the whole app (it keeps its connections open between searches)."""
+    return AsyncTavilyClient(api_key=get_settings().tavily_api_key)
+
+
 async def search_web(question: str) -> list[dict]:
     """Up to 3 results as {title, url, content}, or [] if the web gave nothing in time."""
-
-    def fetch() -> list[dict]:
-        # Blocking network calls: this runs in a thread. Asks for a few extra results,
-        # because some are dropped below.
-        for backend in ("google", "auto"):
-            try:
-                results = DDGS(timeout=5).text(question, max_results=WEB_RESULTS * 2, backend=backend)
-            except Exception:
-                logger.info("Web search (%s) found nothing for %r", backend, question)
-                continue
-            links = [
-                {
-                    "title": result.get("title") or result["href"],
-                    "url": result["href"],
-                    "content": result.get("body", ""),
-                }
-                for result in results
-                if result.get("href", "").startswith(("https://", "http://"))
-            ]
-            if links:
-                return links[:WEB_RESULTS]
+    if not get_settings().tavily_api_key:
+        logger.warning("Web search is on but TAVILY_API_KEY is not set: answering from documents only")
         return []
-
     try:
-        return await asyncio.wait_for(asyncio.to_thread(fetch), timeout=TIMEOUT_SECONDS)
-    except TimeoutError:
-        # The thread can't be stopped, but the answer no longer waits for it.
-        logger.warning("Web search took longer than %d s for %r", TIMEOUT_SECONDS, question)
+        response = await get_tavily_client().search(
+            question, search_depth="basic", max_results=WEB_RESULTS, timeout=TIMEOUT_SECONDS
+        )
+    except Exception:
+        # Out of credits, a bad key, a timeout or a network error: all end the same way.
+        logger.warning("Web search failed for %r", question, exc_info=True)
         return []
+    return [
+        {
+            "title": result.get("title") or result["url"],
+            "url": result["url"],
+            "content": result.get("content", ""),
+        }
+        for result in response.get("results", [])
+        if result.get("url", "").startswith(("https://", "http://"))
+    ][:WEB_RESULTS]

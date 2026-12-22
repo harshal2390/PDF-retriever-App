@@ -1,9 +1,9 @@
 """Hybrid search: finds the passages of one chat's documents that best answer a question
-(D-010, D-024, D-025).
+(D-010, D-024, D-025, D-028).
 
     question ─→ vector search: top 20 chunks by meaning (pgvector, cosine)  ─┐
-             └→ keyword search: top 20 chunks by words (Postgres full-text) ─┴→ RRF merge
-             → reranker re-scores every candidate → best 6
+             └→ keyword search: top 20 chunks by words (BM25)              ─┴→ RRF merge
+             → reranker scores every candidate 0-100 → drop those below 10 → best 6
 
 Why both searches: vectors find passages that say the same thing in other words; keywords
 find exact names, codes and numbers that vectors blur. Reciprocal Rank Fusion merges the
@@ -12,11 +12,14 @@ so the two kinds of scores never need to be compared.
 
 Why a reranker: both searches compare the question and a chunk separately. A cross-encoder
 reads the question and the chunk together, which judges relevance much better, but it is
-too slow to run on every chunk. So it only re-scores the ~40 candidates.
+too slow to run on every chunk. So it only re-scores the ~40 candidates. It also tells us
+when a candidate is not relevant at all: those are dropped, so a question the documents
+don't answer gets no passages and the model says so instead of using unrelated text.
 """
 
 import asyncio
 import logging
+import math
 import time
 import uuid
 from functools import cache
@@ -37,14 +40,19 @@ TOP_K = 6
 
 # One query does both searches and the merge. Only chunks of this chat's `ready`
 # documents are searched.
-# Keyword search: plainto_tsquery turns the question into stemmed words without stopwords,
-# joined by AND ('limit' & 'bert'). Replacing & with | lets a chunk match ANY of them;
-# ts_rank_cd ranks chunks with more (and closer) matches first.
+# Keyword search (D-028): the question becomes stemmed words without stopwords ("What are the
+# limitations of BERT?" → limit, bert), the same way each chunk's search_vector was made. A
+# chunk matches if it has ANY of them (plainto_tsquery joins them with &, replaced by |).
+# Matches are ranked with BM25, the standard keyword ranking: a rare word ("truncate")
+# counts more than a common one ("table"), repeating a word helps less each time, and long
+# chunks don't win just by having more words. Postgres has no built-in BM25, so the formula
+# is written out below; the counts come from the search_vector column.
 HYBRID_SEARCH_SQL = text(
     """
     WITH question AS (
         SELECT CAST(replace(CAST(plainto_tsquery('english', :question) AS text), '&', '|') AS tsquery)
-            AS query
+                   AS query,
+               tsvector_to_array(to_tsvector('english', :question)) AS words
     ),
     vector_hits AS (
         SELECT id, row_number() OVER (ORDER BY distance) AS rank
@@ -56,15 +64,42 @@ HYBRID_SEARCH_SQL = text(
             LIMIT :limit
         ) AS nearest
     ),
+    -- BM25 needs the whole chat: how many chunks it has and how long they are on average.
+    -- A chunk's length is its number of different words (stopwords already removed).
+    collection AS (
+        SELECT count(*) AS chunk_count, avg(length(c.search_vector)) AS average_length
+        FROM document_chunks c JOIN documents d ON d.id = c.document_id
+        WHERE d.chat_id = :chat_id AND d.status = 'ready'
+    ),
+    -- One row per (matching chunk, question word it contains), with how often it contains it.
+    word_hits AS (
+        SELECT c.id, length(c.search_vector) AS chunk_length, word.lexeme AS word,
+               array_length(word.positions, 1) AS times_in_chunk
+        FROM document_chunks c JOIN documents d ON d.id = c.document_id, question,
+             unnest(c.search_vector) AS word
+        WHERE d.chat_id = :chat_id AND d.status = 'ready' AND c.search_vector @@ question.query
+          AND word.lexeme = ANY (question.words)
+    ),
+    -- In how many chunks each question word appears: the fewer, the rarer, the more it counts.
+    word_rarity AS (
+        SELECT word, count(*) AS chunks_with_word FROM word_hits GROUP BY word
+    ),
     keyword_hits AS (
         SELECT id, row_number() OVER (ORDER BY score DESC, id) AS rank
         FROM (
-            SELECT c.id, ts_rank_cd(c.search_vector, question.query) AS score
-            FROM document_chunks c JOIN documents d ON d.id = c.document_id, question
-            WHERE d.chat_id = :chat_id AND d.status = 'ready' AND c.search_vector @@ question.query
-            ORDER BY score DESC, c.id
+            SELECT h.id, sum(
+                -- rarity (IDF): ln(1 + (chunks without the word + 0.5) / (chunks with it + 0.5))
+                ln(1 + (s.chunk_count - r.chunks_with_word + 0.5) / (r.chunks_with_word + 0.5))
+                -- frequency, with diminishing returns (k1 = 1.2) and adjusted for chunk length
+                -- (b = 0.75: a long chunk needs more mentions for the same score)
+                * h.times_in_chunk * (1.2 + 1)
+                / (h.times_in_chunk + 1.2 * (1 - 0.75 + 0.75 * h.chunk_length / s.average_length))
+            ) AS score
+            FROM word_hits h JOIN word_rarity r USING (word), collection s
+            GROUP BY h.id
+            ORDER BY score DESC, h.id
             LIMIT :limit
-        ) AS matches
+        ) AS best
     ),
     fused AS (
         SELECT id, sum(1.0 / (60 + rank)) AS score
@@ -85,9 +120,17 @@ def get_reranker() -> CrossEncoder:
     return CrossEncoder(get_settings().reranker_model)
 
 
+def to_relevance(raw_score: float) -> float:
+    """The reranker's raw score (any number: high = relevant, very negative = unrelated) as
+    0-100, using the sigmoid curve: 0 → 50, +2 → 88, -2 → 12. Easier to read and to set a
+    cutoff on. Not a calibrated "percent sure": the model was trained to rank, not to measure."""
+    return 100 / (1 + math.exp(-raw_score))
+
+
 async def find_relevant_chunks(db: AsyncSession, chat_id: uuid.UUID, question: str) -> list[dict]:
-    """The best 6 passages for the question, best first. Each is a dict with id, document_id,
-    content, heading, page_number, filename, file_type. Empty if nothing matches."""
+    """The best (at most 6) relevant passages for the question, best first. Each is a dict
+    with id, document_id, content, heading, page_number, filename, file_type. Empty if nothing
+    matches or nothing is relevant enough."""
     started = time.perf_counter()
     # The models are CPU/GPU-heavy, so they run in a thread and the server keeps serving others.
     query_vector = await asyncio.to_thread(embeddings.embed_question, question)
@@ -109,10 +152,20 @@ async def find_relevant_chunks(db: AsyncSession, chat_id: uuid.UUID, question: s
         (question, f"{chunk['heading']}\n{chunk['content']}" if chunk["heading"] else chunk["content"])
         for chunk in candidates
     ]
-    scores = await asyncio.to_thread(get_reranker().predict, pairs, batch_size=16)
-    ranked = sorted(zip(scores, candidates, strict=True), key=lambda pair: pair[0], reverse=True)
+    raw_scores = await asyncio.to_thread(get_reranker().predict, pairs, batch_size=16)
+    min_score = get_settings().reranker_min_score
+    ranked = sorted(
+        ((to_relevance(float(score)), chunk) for score, chunk in zip(raw_scores, candidates, strict=True)),
+        key=lambda pair: pair[0],
+        reverse=True,
+    )
+    kept = [chunk for relevance, chunk in ranked if relevance >= min_score][:TOP_K]
 
     logger.info(
-        "Search: %d candidates, best %d kept in %.2f s", len(candidates), TOP_K, time.perf_counter() - started
+        "Search: %d candidates, %d kept (score >= %g) in %.2f s",
+        len(candidates),
+        len(kept),
+        min_score,
+        time.perf_counter() - started,
     )
-    return [chunk for _score, chunk in ranked[:TOP_K]]
+    return kept

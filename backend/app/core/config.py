@@ -32,10 +32,16 @@ class Settings(BaseSettings):
     groq_default_model: str = "openai/gpt-oss-120b"
     groq_title_model: str = "openai/gpt-oss-20b"  # titles are short: the smallest, fastest model
 
+    # Web search (D-029): free key at tavily.com. Empty = the web toggle answers from documents only.
+    tavily_api_key: str = ""
+
     # Cross-encoder that re-scores the search candidates (D-025). Runs locally like the embeddings.
     # MiniLM: small and English-only, ~8x faster than bge-reranker-base on a CPU, and it ranked
     # better on our test question.
     reranker_model: str = "cross-encoder/ms-marco-MiniLM-L6-v2"
+    # Passages scoring below this (0-100) are dropped, so the model only gets relevant ones
+    # (D-028). On our test questions relevant passages scored 27-100 and unrelated ones below 1.
+    reranker_min_score: float = 10.0
 
     # Supabase Storage (D-006). The secret key bypasses storage rules, so it stays
     # on the server; the browser only ever gets short-lived signed URLs.

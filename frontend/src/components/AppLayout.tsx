@@ -1,6 +1,7 @@
 import {
   LayoutDashboardIcon,
   LogOutIcon,
+  MenuIcon,
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   PlusIcon,
@@ -9,7 +10,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useDefaultLayout, usePanelRef } from 'react-resizable-panels';
-import { NavLink, Outlet, useNavigate } from 'react-router';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import { useAppDispatch } from '@/app/store';
 import CommandPalette from '@/components/CommandPalette';
@@ -25,6 +26,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
+import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { useGetMeQuery } from '@/features/auth/authApi';
 import { loggedOut } from '@/features/auth/authSlice';
 import ChatList from '@/features/chats/ChatList';
@@ -49,7 +51,8 @@ const DESKTOP_QUERY = '(min-width: 768px)'; // Tailwind's `md`
  * menu) + the page in <Outlet />. Ctrl/Cmd+K opens quick search.
  * Desktop: drag the sidebar's edge to resize it (shadcn Resizable); dragging it narrow, or the
  * panel button, collapses it to icons (the chat list hides then). The width is remembered in
- * this browser. Small screens: the sidebar is a top bar.
+ * this browser. Small screens: a slim top bar; its menu button slides the same sidebar in
+ * from the left (shadcn Sheet), and it closes again once a page or chat is opened.
  */
 export default function AppLayout() {
   const dispatch = useAppDispatch();
@@ -62,6 +65,11 @@ export default function AppLayout() {
   // Saves the sidebar/page split in localStorage and restores it on the next visit.
   const savedLayout = useDefaultLayout({ id: 'documind.layout', storage: localStorage });
   const [isDesktop, setIsDesktop] = useState(() => window.matchMedia(DESKTOP_QUERY).matches);
+  // The phone menu remembers the page it was opened on and counts as open only while that
+  // page is shown, so opening a page or a chat from it closes it by itself.
+  const { pathname } = useLocation();
+  const [menuOpenedOn, setMenuOpenedOn] = useState<string | null>(null);
+  const isMenuOpen = menuOpenedOn === pathname;
 
   useEffect(() => {
     const media = window.matchMedia(DESKTOP_QUERY);
@@ -77,8 +85,9 @@ export default function AppLayout() {
     .slice(0, 2)
     .toUpperCase();
 
-  // Hidden on small screens (top bar) and when the desktop sidebar is collapsed.
-  const labelClass = cn('max-md:sr-only', collapsed && 'md:sr-only');
+  // Only the desktop sidebar collapses to icons; the phone menu always shows labels.
+  const iconsOnly = isDesktop && collapsed;
+  const labelClass = cn(iconsOnly && 'sr-only');
 
   async function startNewChat() {
     try {
@@ -90,18 +99,15 @@ export default function AppLayout() {
   }
 
   const sidebar = (
-    <aside className="flex shrink-0 items-center gap-2 border-b bg-sidebar p-2 md:h-full md:flex-col md:items-stretch md:border-b-0 md:p-3">
+    <aside className="flex h-full flex-col gap-2 bg-sidebar p-3">
       <div
-        className={cn(
-          'flex items-center gap-2 md:mb-4',
-          collapsed ? 'md:flex-col' : 'md:justify-between',
-        )}
+        className={cn('mb-4 flex items-center gap-2', iconsOnly ? 'flex-col' : 'justify-between')}
       >
-        <Logo to="/dashboard" iconOnly={collapsed} />
+        <Logo to="/dashboard" iconOnly={iconsOnly} />
         <Button
           variant="ghost"
           size="icon"
-          className="hidden md:inline-flex"
+          className={cn(!isDesktop && 'hidden')}
           onClick={() =>
             collapsed ? sidebarPanel.current?.expand() : sidebarPanel.current?.collapse()
           }
@@ -115,11 +121,8 @@ export default function AppLayout() {
       <Button
         onClick={() => void startNewChat()}
         disabled={isCreating}
-        title={collapsed ? 'New chat' : undefined}
-        className={cn(
-          'max-md:size-8 max-md:px-0 md:mb-2',
-          collapsed && 'md:size-9 md:self-center md:px-0',
-        )}
+        title={iconsOnly ? 'New chat' : undefined}
+        className={cn('mb-2', iconsOnly && 'size-9 self-center px-0')}
       >
         <PlusIcon />
         <span className={labelClass}>New chat</span>
@@ -127,30 +130,35 @@ export default function AppLayout() {
 
       <Button
         variant="ghost"
-        onClick={() => setIsSearchOpen(true)}
-        title={collapsed ? 'Search (Ctrl+K)' : undefined}
+        onClick={() => {
+          setMenuOpenedOn(null);
+          setIsSearchOpen(true);
+        }}
+        title={iconsOnly ? 'Search (Ctrl+K)' : undefined}
         aria-label="Search chats"
         className={cn(
-          'justify-start text-sidebar-foreground/80 max-md:size-8 max-md:px-0 md:mb-2',
-          collapsed && 'md:size-9 md:self-center md:px-0',
+          'mb-2 justify-start text-sidebar-foreground/80',
+          iconsOnly && 'size-9 self-center px-0',
         )}
       >
         <SearchIcon />
         <span className={cn('flex-1 text-left', labelClass)}>Search</span>
-        <kbd className={cn('text-xs text-muted-foreground', labelClass)}>Ctrl K</kbd>
+        <kbd className={cn('text-xs text-muted-foreground', (iconsOnly || !isDesktop) && 'hidden')}>
+          Ctrl K
+        </kbd>
       </Button>
 
-      <nav className="flex flex-1 gap-1 md:flex-none md:flex-col">
+      <nav className="flex flex-col gap-1">
         {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
           <NavLink
             key={to}
             to={to}
             end
-            title={collapsed ? label : undefined}
+            title={iconsOnly ? label : undefined}
             className={({ isActive }) =>
               cn(
                 'flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent',
-                collapsed && 'md:justify-center md:px-0',
+                iconsOnly && 'justify-center px-0',
                 isActive && 'bg-sidebar-accent font-medium text-sidebar-foreground',
               )
             }
@@ -162,16 +170,16 @@ export default function AppLayout() {
       </nav>
 
       {/* Takes the free height, so the user menu stays at the bottom. */}
-      <div className="hidden min-h-0 flex-1 md:flex md:flex-col">{!collapsed && <ChatList />}</div>
+      <div className="flex min-h-0 flex-1 flex-col">{!iconsOnly && <ChatList />}</div>
 
-      <div className={cn('flex items-center gap-1', collapsed && 'md:flex-col')}>
+      <div className={cn('flex items-center gap-1', iconsOnly && 'flex-col')}>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
               variant="ghost"
               className={cn(
-                'h-auto min-w-0 justify-start gap-2 px-2 py-1.5 md:flex-1',
-                collapsed && 'md:flex-none md:px-1',
+                'h-auto min-w-0 flex-1 justify-start gap-2 px-2 py-1.5',
+                iconsOnly && 'flex-none px-1',
               )}
               aria-label="Account menu"
             >
@@ -231,8 +239,33 @@ export default function AppLayout() {
         </ResizablePanelGroup>
       ) : (
         <div className="flex h-full flex-col">
-          {sidebar}
+          <header className="flex shrink-0 items-center gap-2 border-b bg-sidebar px-2 py-2">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => setMenuOpenedOn(pathname)}
+              aria-label="Open menu"
+            >
+              <MenuIcon />
+            </Button>
+            <Logo to="/dashboard" />
+            <Button
+              size="icon"
+              className="ml-auto"
+              onClick={() => void startNewChat()}
+              disabled={isCreating}
+              aria-label="New chat"
+            >
+              <PlusIcon />
+            </Button>
+          </header>
           {page}
+          <Sheet open={isMenuOpen} onOpenChange={(open) => setMenuOpenedOn(open ? pathname : null)}>
+            <SheetContent side="left" className="w-72 gap-0 p-0">
+              <SheetTitle className="sr-only">Menu</SheetTitle>
+              {sidebar}
+            </SheetContent>
+          </Sheet>
         </div>
       )}
       <CommandPalette open={isSearchOpen} onOpenChange={setIsSearchOpen} />
