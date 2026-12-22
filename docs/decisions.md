@@ -259,3 +259,15 @@ Format: problem, options, chosen, why, tradeoff, revisit if. Newest at the botto
 - **Phone menu: shadcn `sheet`** (radix-ui, no new npm library). The sidebar is now always a column: on desktop in the resizable panel (D-026), on phones inside a slide-out menu opened from a slim top bar (menu, logo, new chat). The menu remembers the page it was opened on, so opening a page or chat closes it without an effect.
 - **Pages load lazily** (`React.lazy` + `Suspense` in `router.tsx`, no library): each page and both layouts are separate files. First download 1,049 kB → 503 kB; the chat page (Markdown, 205 kB) and the app shell (110 kB) load when first opened.
 - Not chosen now: telling the user when web search found nothing, Groq fallback models, vague follow-up rewriting, Docling formulas (Harshal: later or no change).
+
+## D-030: Deployment — Vercel + Oracle VM (Docker, Caddy) + Supabase Postgres (2026-12-22)
+
+- Problem: where each part runs in production. The backend needs ~1-1.6 GB RAM for its local models (D-015), so free 512 MB hosts (Render free) can't run it.
+- Options weighed: everything on Oracle (Caddy also serves the frontend) / **Vercel + Oracle** / Vercel + Hugging Face Space (Docker Spaces on free CPU now need PRO, $9 a month; sleeps after 48 h) / Vercel + Hetzner VPS (~€4-5 a month) / Render Standard (2 GB, $25 a month) / replacing the local models with APIs to fit Render free (big rewrite of D-008, D-022, D-025).
+- Chosen (Harshal):
+  - **Frontend: Vercel** (built by Vercel from `frontend/`, `vercel.json` rewrite for client routes, `VITE_API_BASE_URL` set in Vercel, deploys on every push).
+  - **Backend: Oracle Cloud Always Free ARM VM, in Docker** (a `Dockerfile` + `docker compose`). Same image can move to Hugging Face, Hetzner or Render if Oracle fails.
+  - **HTTPS: Caddy** in front of the backend (reverse proxy, free automatic Let's Encrypt certificate, needs a hostname such as DuckDNS).
+  - **Database: Supabase Postgres** (managed, pgvector), replacing the Postgres on the VM planned in D-015. Files stay in Supabase Storage.
+  - **Deploying the backend: by hand first** (ssh, `git pull`, `docker compose up -d --build`); CI/CD decided separately.
+- Tradeoff I accept: Supabase free = 500 MB database and the project pauses after a week without activity (already true for Storage); Oracle free ARM reportedly cut to 2 OCPU / 12 GB in 2026 (enough RAM, slower indexing), sign-up and capacity can fail, idle VMs can be reclaimed; frontend and API are on two addresses, so CORS must allow the Vercel address (preview links are not allowed).

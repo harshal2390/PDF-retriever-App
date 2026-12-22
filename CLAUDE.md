@@ -1,61 +1,63 @@
 # DocuMind AI
 
-DocuMind AI is a document chat app: a user creates chats, uploads PDF, Word, Markdown or text files into a chat, and asks questions. Answers stream in and cite the exact document, page or section, and passage, and the user can open the original file. Retrieval is hybrid (vector + keyword) with reranking.
+DocuMind AI is a document chat app. A user creates chats, uploads PDF, Word, Markdown or text files into a chat, and asks questions about them (optionally with web search). Every answer cites the exact document, page or section, and passage, and the user can open the original file. Retrieval is hybrid (vector + keyword search) with reranking, and the answer comes from an LLM.
+
+This file holds only what rarely changes. Specific choices (models, settings, limits, cutoffs, sizes) live in `docs/decisions.md` (D-numbers) and `docs/spec.md`; the current state and next step are in `docs/handover.md`.
 
 ## Stack
 
-- Backend: Python 3.12, uv, FastAPI (async), SQLAlchemy 2.0 async + asyncpg, Alembic, pydantic-settings
-- Database: PostgreSQL 18 + pgvector (5 tables: users, chats, documents, document_chunks, messages)
-- Auth: single JWT access token in localStorage (PyJWT), Argon2id passwords (pwdlib), no refresh token (D-004)
-- RAG: Docling (OCR off) + HybridChunker, bge-base-en-v1.5 embeddings (local, D-022), hybrid search + RRF,ms-marco-MiniLM-L6-v2, Groq via LangChain, ddgs web search. Local models run on the GPU when there is one, otherwise the CPU (D-023)
-- File storage: Supabase Storage, private bucket, signed upload/view URLs (D-006)
-- Frontend: React 19 + TypeScript + Vite, react-router, Redux Toolkit + RTK Query (through one axios instance), Tailwind CSS 4 + shadcn/ui, react-hook-form (built-in rules), sonner, react-markdown. Same patterns as FreelanceHub (D-019)
-- Tests: pytest + httpx (backend; LLM, embeddings and storage mocked)
+- Backend: Python 3.12, uv, FastAPI (async), SQLAlchemy 2 async + asyncpg, Alembic, pydantic-settings
+- Database: PostgreSQL 18 + pgvector
+- Auth: single JWT access token in localStorage (PyJWT), Argon2id passwords (pwdlib), no refresh token
+- RAG: Docling for parsing and chunking, local embedding and reranker models (sentence-transformers), hybrid search written in SQL, Groq LLMs via LangChain, a web search API. Local models use the GPU when there is one, otherwise the CPU. Which models and settings: docs/decisions.md
+- File storage: Supabase Storage, private bucket, signed upload/view URLs
+- Frontend: React + TypeScript + Vite, react-router, Redux Toolkit + RTK Query (through one axios instance), Tailwind CSS + shadcn/ui, react-hook-form, sonner toasts, react-markdown. Same patterns as FreelanceHub
+- Tests: pytest + httpx (backend; LLM, models, web search and storage mocked; the database is real and every test is rolled back)
 - Lint/format: ruff (backend), oxlint + Prettier (frontend)
-- Hosting: Oracle Cloud Always Free VM, CPU only (D-015); set up in Slice 4
+- Hosting: see docs/decisions.md and docs/handover.md
 
 ## Commands
 
-Run backend and frontend in two terminals. (Available from Slice 1.)
+Run backend and frontend in two separate terminals.
 
-- Install: `cd backend && uv sync` and `cd frontend && npm install`. On Windows, `uv sync` installs the CUDA build of PyTorch (~2.5 GB more); Linux gets the CPU build (D-023). Stop the backend first: Windows locks torch's files while it runs.
-- Run dev: `cd backend && uv run fastapi dev app/main.py` (API on http://localhost:8000, docs at /docs) and `cd frontend && npm run dev` (app on http://localhost:5173)
-- The backend loads the embedding model at startup: the first start downloads it (~440 MB, plus Docling's models on the first PDF); later starts take ~15 s.
+- Install: `cd backend && uv sync` and `cd frontend && npm install`. Stop the backend first on Windows: it locks PyTorch's files while it runs.
+- Run dev: `cd backend && uv run fastapi dev app/main.py` (API on http://localhost:8000, docs at /docs) and `cd frontend && npm run dev` (app on http://localhost:5173). The backend loads the local models at startup; the first start downloads them.
 - Test: `cd backend && uv run pytest`
-- Lint/format: `uv run ruff check .` and `uv run ruff format .` (backend), `npm run lint` and `npm run format` (frontend)
+- Lint/format: `uv run ruff check .` and `uv run ruff format .` (backend), `npm run lint`, `npm run format` and `npm run build` (frontend)
 - Migrations: `uv run alembic revision --autogenerate -m "<name>"`, then `uv run alembic upgrade head`
 - Test user: `uv run python scripts/seed.py` → `user1@mail.com` / `Pass@123`
-- Database: local PostgreSQL 18 + pgvector, database `documindAI`. Tests use the same database; every test is rolled back (D-017).
+- See how search ranks one question on real data: `uv run python scripts/explore_search.py` (read-only)
+- Settings come from `backend/.env` (template: `backend/.env.example`). Local database: `documindAI`; tests use the same database.
 
 ## Folder structure
 
-Backend (`backend/app`), organised by feature (D-005):
+Backend (`backend/app`), organised by feature:
 
 - `main.py` builds the app (CORS, error handlers, routers, loads models at startup).
 - `core/`: `config.py` (settings from `.env`), `database.py` (async engine, `get_db`, `Base`), `errors.py` (`AppError` + handlers), `storage.py` (Supabase).
-- Per feature (`auth/`, `chats/`, `documents/`, `dashboard/`): `router.py` → `service.py` → `models.py`, plus `schemas.py` (pydantic). `auth/service.py` hashes passwords and signs JWTs; `auth/dependencies.py` has `get_current_user`. `documents/ingest.py` is the indexing pipeline.
-- `rag/`: the AI engine, no routes or tables (D-021). `embeddings.py`, `retriever.py` (hybrid search + rerank), `generator.py` (Groq prompt + stream + title), `web_search.py`.
-- `alembic/` migrations, `tests/test_<feature>.py`, `scripts/` (seed, eval).
+- Per feature (`auth/`, `chats/`, `documents/`, `dashboard/`, ...): `router.py` → `service.py` → `models.py`, plus `schemas.py` (pydantic). `auth/dependencies.py` has `get_current_user`. `documents/ingest.py` is the indexing pipeline.
+- `rag/`: the AI engine, no routes or tables: `embeddings.py`, `retriever.py` (hybrid search + rerank), `generator.py` (prompt, answer, title), `web_search.py`.
+- `alembic/` migrations, `tests/test_<feature>.py`, `scripts/` (seed, explore, eval).
 
 Frontend (`frontend/src`), organised by feature:
 
-- `app/`: `store.ts` (store + typed hooks + login/logout listener), `api.ts` (`baseApi` with `axiosBaseQuery`; 401 → logout), `router.tsx` (routes + `ProtectedRoute` / `GuestRoute`).
+- `app/`: `store.ts` (store + typed hooks), `api.ts` (RTK Query base API using axios; 401 → logout), `router.tsx` (routes + route guards).
 - `lib/`: `axios.ts` (the one axios instance, token helpers, `toApiError`), `utils.ts` (`cn`).
-- The browser calls the API's full address (`VITE_API_BASE_URL`, default `http://localhost:8000/api`); the backend's CORS allows only `FRONTEND_URL`. No Vite proxy.
-- `features/<feature>/`: `<feature>Api.ts` (endpoints + types), `<feature>Slice.ts` if needed, its pages and components.
-- `components/`: app-wide pieces (`AppLayout.tsx` with the collapsible sidebar, `shared.tsx` with `Logo` and `ThemeToggle`, `CommandPalette.tsx`). `components/ui/`: shadcn (add with `npx shadcn@latest add <name>`).
+- The browser calls the API's full address (`VITE_API_BASE_URL`); the backend's CORS allows only `FRONTEND_URL`. No Vite proxy.
+- `features/<feature>/`: everything for one feature: `<feature>Api.ts` (endpoints + types), `<feature>Slice.ts` if needed, its pages and components.
+- `components/`: app-wide pieces (`AppLayout.tsx`, `shared.tsx`, ...). `components/ui/`: shadcn components (generated: add with `npx shadcn@latest add <name>`).
 - `styles/index.css`: Tailwind + theme colours.
 
 Keep it simple:
 
-- One file per feature per layer. No tiny helper files or one-line functions: keep a step inside the main function that uses it, and extract only when several places need it (D-018).
+- One file per feature per layer. No tiny helper files or one-line functions: keep a step inside the function that uses it, and extract only when several places need it.
 - Every file starts with a short comment saying what it holds. Comments explain _why_, not what the code obviously does.
 - Routers hold no logic. Services never touch `Request`/`Response`. Never run CPU-heavy work directly in `async def` (use a thread).
-- Errors: raise `AppError(status, detail)`; the frontend shows `detail` in a toast, field errors under the input (D-014).
+- Errors: raise `AppError(status, detail)`; the frontend shows `detail` in a toast, field errors under the input.
 
 Naming:
 
-- Python: `snake_case` files and functions, `PascalCase` classes. Functions are verbs: `create_chat`, `index_document`, `search_chunks`.
+- Python: `snake_case` files and functions, `PascalCase` classes. Functions are verbs that say what they do: `create_chat`, `index_document`, `find_relevant_chunks`.
 - Frontend: components and pages `PascalCase.tsx` with a default export; other files `camelCase.ts` (`chatsApi.ts`). Semicolons, single quotes (Prettier).
 
 ## Working rules
@@ -75,4 +77,4 @@ Read docs/handover.md, docs/decisions.md, docs/spec.md. Tell me in 5 lines where
 
 ## Session end
 
-Update docs/handover.md. Add new decisions to docs/decisions.md.
+Update docs/handover.md. Add new decisions to docs/decisions.md. This file changes only when the stack, commands, folder layout or rules change.
