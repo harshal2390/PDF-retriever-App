@@ -271,3 +271,27 @@ Format: problem, options, chosen, why, tradeoff, revisit if. Newest at the botto
   - **Database: Supabase Postgres** (managed, pgvector), replacing the Postgres on the VM planned in D-015. Files stay in Supabase Storage.
   - **Deploying the backend: by hand first** (ssh, `git pull`, `docker compose up -d --build`); CI/CD decided separately.
 - Tradeoff I accept: Supabase free = 500 MB database and the project pauses after a week without activity (already true for Storage); Oracle free ARM reportedly cut to 2 OCPU / 12 GB in 2026 (enough RAM, slower indexing), sign-up and capacity can fail, idle VMs can be reclaimed; frontend and API are on two addresses, so CORS must allow the Vercel address (preview links are not allowed).
+
+## D-031: Demo documents, demo chat and the quality check (2026-12-24)
+
+- **Demo documents: 4 PDFs written for this project** (Harshal's choice): Operating Systems, Database Management Systems, Computer Networks, Object-Oriented Programming, 27 pages, in `backend/scripts/demo_docs/`, committed. They cover the topics of Harshal's placement notes in new wording. Why not the original notes: they are Apna College / CodeHelp course PDFs, four of them with Harshal's email printed on every page, so committing or showing them in a public demo would publish the email and share paid material. Factual errors in the source notes were corrected (FTP port 21/20 not 27, ICMP has no port, TCP/IP from the 1970s, microkernel and C-SCAN descriptions, overloading cannot differ only by return type). Made as HTML and printed to PDF with Edge in headless mode: no new library.
+- **Demo chat:** `scripts/seed.py` also creates "Placement notes (demo)" for the test user and puts each demo PDF through the real storage upload and `index_document` (89 chunks, ~1.5 min on the laptop GPU). Running it again skips what exists. The same command fills a demo chat on the server.
+- **Quality check: our own script, option A** (not RAGAS: a new library, many LLM calls per answer, noisy scores). `scripts/eval_rag.py` + `scripts/eval_questions.json`: 20 questions, 17 labelled with the document and page that answer them (checked against the stored chunks) and 3 the notes don't answer (one off-topic, two near misses: Linux CFS, BGP). Types: exact term, paraphrase, list, comparison, number, table lookup, same word in two files, definition.
+  - Part 1 (default, no AI calls, ~30 s): hit@6 and MRR for vector only, keyword only, hybrid (RRF) and final (reranker + cutoff = what the app sends); for unanswerable questions, whether nothing was sent.
+  - Part 2 (`--answers`, ~40 Groq calls, ~4.5 min): answers like the app, then gpt-oss-120b judges grounded / correct / cited with a reason.
+  - To score each search on its own, `HYBRID_SEARCH_SQL` also returns `vector_rank` and `keyword_rank` (the stored sources pick named fields, so nothing changes for users).
+  - `scripts/explore_search.py` is removed (Harshal's choice); the eval shows the stages instead.
+- **First results (2026-12-24, laptop GPU):**
+
+  | Stage | hit@6 | MRR |
+  |---|---|---|
+  | vector only | 17/17 | 0.94 |
+  | keyword only (BM25) | 16/17 | 0.91 |
+  | hybrid (RRF) | 17/17 | 0.97 |
+  | final (reranker + cutoff) | 17/17 | 1.00 |
+
+  Unanswerable questions with nothing sent: 3/3. Passages sent per question: 2.1 on average. Answers: grounded 20/20, correct 20/20, cited 19/20.
+- What it showed:
+  - Keyword search cannot see headings: `search_vector` is built from the chunk text only, and the ACID chunk is a table whose word "ACID" is only in its heading, so BM25 missed it (vector search, which embeds headings, found it). Possible fix later: include the heading in `search_vector` (a migration).
+  - The ACID answer cited only one of its four lines, although the prompt asks for a citation on every list item.
+  - The set is easy (short, clean, well-structured notes), so the scores are near perfect. Its main job is a regression check: run it before and after a search change. Harder questions or messier documents would be needed to compare search designs.

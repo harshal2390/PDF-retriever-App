@@ -25,8 +25,8 @@ Run backend and frontend in two separate terminals.
 - Test: `cd backend && uv run pytest`
 - Lint/format: `uv run ruff check .` and `uv run ruff format .` (backend), `npm run lint`, `npm run format` and `npm run build` (frontend)
 - Migrations: `uv run alembic revision --autogenerate -m "<name>"`, then `uv run alembic upgrade head`
-- Test user: `uv run python scripts/seed.py` → `user1@mail.com` / `Pass@123`
-- See how search ranks one question on real data: `uv run python scripts/explore_search.py` (read-only)
+- Test user and demo chat: `uv run python scripts/seed.py` → `user1@mail.com` / `Pass@123`
+- Check search and answer quality: `uv run python scripts/eval_rag.py` (search only, free) or `... --answers` (also judges answers with the LLM). Needs the demo chat from `seed.py`.
 - Settings come from `backend/.env` (template: `backend/.env.example`). Local database: `documindAI`; tests use the same database.
 
 ## Folder structure
@@ -37,7 +37,7 @@ Backend (`backend/app`), organised by feature:
 - `core/`: `config.py` (settings from `.env`), `database.py` (async engine, `get_db`, `Base`), `errors.py` (`AppError` + handlers), `storage.py` (Supabase).
 - Per feature (`auth/`, `chats/`, `documents/`, `dashboard/`, ...): `router.py` → `service.py` → `models.py`, plus `schemas.py` (pydantic). `auth/dependencies.py` has `get_current_user`. `documents/ingest.py` is the indexing pipeline.
 - `rag/`: the AI engine, no routes or tables: `embeddings.py`, `retriever.py` (hybrid search + rerank), `generator.py` (prompt, answer, title), `web_search.py`.
-- `alembic/` migrations, `tests/test_<feature>.py`, `scripts/` (seed, explore, eval).
+- `alembic/` migrations, `tests/test_<feature>.py`, `scripts/` (seed, eval, demo documents).
 
 Frontend (`frontend/src`), organised by feature:
 

@@ -108,6 +108,10 @@ async def test_search_finds_chunks_by_meaning_and_by_words(
     }
     assert results[0]["filename"] == "notes.pdf"
     assert results[0]["page_number"] is not None
+    # Each search's own rank comes back too (used by scripts/eval_rag.py); None = not found by it.
+    ranks = {chunk["content"]: (chunk["vector_rank"], chunk["keyword_rank"]) for chunk in results}
+    assert ranks["Context windows cap how much text fits."] == (1, None)
+    assert ranks["Error code E1042 means the port is busy."] == (None, 1)
 
 
 async def test_keyword_search_ignores_stopwords_and_matches_word_forms(

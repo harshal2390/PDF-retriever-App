@@ -106,8 +106,12 @@ HYBRID_SEARCH_SQL = text(
         FROM (SELECT id, rank FROM vector_hits UNION ALL SELECT id, rank FROM keyword_hits) AS hits
         GROUP BY id
     )
-    SELECT c.id, c.document_id, c.content, c.heading, c.page_number, d.filename, d.file_type
+    -- Each search's own rank is returned too (NULL = not in that search's top 20), so
+    -- scripts/eval_rag.py can score each search alone from this same query.
+    SELECT c.id, c.document_id, c.content, c.heading, c.page_number, d.filename, d.file_type,
+           v.rank AS vector_rank, k.rank AS keyword_rank
     FROM fused JOIN document_chunks c ON c.id = fused.id JOIN documents d ON d.id = c.document_id
+         LEFT JOIN vector_hits v ON v.id = fused.id LEFT JOIN keyword_hits k ON k.id = fused.id
     ORDER BY fused.score DESC, c.id
     """
 ).bindparams(bindparam("embedding", type_=Vector(EMBEDDING_DIMENSIONS)))
@@ -129,8 +133,9 @@ def to_relevance(raw_score: float) -> float:
 
 async def find_relevant_chunks(db: AsyncSession, chat_id: uuid.UUID, question: str) -> list[dict]:
     """The best (at most 6) relevant passages for the question, best first. Each is a dict
-    with id, document_id, content, heading, page_number, filename, file_type. Empty if nothing
-    matches or nothing is relevant enough."""
+    with id, document_id, content, heading, page_number, filename, file_type (plus vector_rank
+    and keyword_rank, used only by the eval script). Empty if nothing matches or nothing is
+    relevant enough."""
     started = time.perf_counter()
     # The models are CPU/GPU-heavy, so they run in a thread and the server keeps serving others.
     query_vector = await asyncio.to_thread(embeddings.embed_question, question)

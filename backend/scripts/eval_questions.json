@@ -1,0 +1,142 @@
+[
+  {
+    "question": "What are the four necessary conditions for a deadlock?",
+    "type": "list",
+    "file": "Operating Systems.pdf",
+    "pages": [3],
+    "answer": "Mutual exclusion, hold and wait, no preemption and circular wait, all holding at the same time."
+  },
+  {
+    "question": "Why can a group of programs get stuck forever, each one waiting for something another one is holding?",
+    "type": "paraphrase",
+    "file": "Operating Systems.pdf",
+    "pages": [3],
+    "answer": "That is a deadlock: each process holds a resource and waits for one held by another process in the set, so none can continue."
+  },
+  {
+    "question": "Which disk scheduling algorithm is also called the elevator algorithm?",
+    "type": "exact term",
+    "file": "Operating Systems.pdf",
+    "pages": [6],
+    "answer": "SCAN: the arm moves to one end serving requests, then reverses, like a lift."
+  },
+  {
+    "question": "With FIFO and the reference string 1, 2, 3, 4, 1, 2, 5, 1, 2, 3, 4, 5, how many page faults happen with 3 frames and with 4 frames?",
+    "type": "number",
+    "file": "Operating Systems.pdf",
+    "pages": [5],
+    "answer": "9 page faults with 3 frames and 10 with 4 frames (Belady's anomaly)."
+  },
+  {
+    "question": "What does RAID stand for?",
+    "type": "exact term",
+    "file": "Operating Systems.pdf",
+    "pages": [6],
+    "answer": "Redundant Array of Independent Disks."
+  },
+  {
+    "question": "What does ACID stand for in databases?",
+    "type": "exact term",
+    "file": "Database Management Systems.pdf",
+    "pages": [4],
+    "answer": "Atomicity, Consistency, Isolation and Durability."
+  },
+  {
+    "question": "What is the difference between DELETE, TRUNCATE and DROP?",
+    "type": "comparison",
+    "file": "Database Management Systems.pdf",
+    "pages": [6],
+    "answer": "DELETE (DML) removes chosen or all rows and can be rolled back; TRUNCATE (DDL) quickly removes all rows but keeps the table; DROP (DDL) removes the whole table with its structure."
+  },
+  {
+    "question": "How does a database find out that two transactions are deadlocked?",
+    "type": "same word in two files",
+    "file": "Database Management Systems.pdf",
+    "pages": [5],
+    "answer": "With a wait-for graph: a cycle means a deadlock, and the DBMS aborts one transaction (the victim)."
+  },
+  {
+    "question": "How can I keep only the countries that have more than five customers after counting customers per country?",
+    "type": "paraphrase",
+    "file": "Database Management Systems.pdf",
+    "pages": [7],
+    "answer": "GROUP BY Country with HAVING COUNT(CustomerID) > 5; HAVING filters groups after grouping, WHERE cannot use aggregates."
+  },
+  {
+    "question": "Which port does SMTP use?",
+    "type": "exact term",
+    "file": "Computer Networks.pdf",
+    "pages": [5],
+    "answer": "TCP port 25 (587 for client submission)."
+  },
+  {
+    "question": "At which OSI layer does a switch work?",
+    "type": "table lookup",
+    "file": "Computer Networks.pdf",
+    "pages": [2, 6],
+    "answer": "The data link layer (layer 2)."
+  },
+  {
+    "question": "What happens step by step when you type google.com into a browser?",
+    "type": "list",
+    "file": "Computer Networks.pdf",
+    "pages": [6],
+    "answer": "Cache check, DNS lookup for the IP address, TCP (and TLS) handshake, HTTP request, server response, browser renders the page, connection closed or reused."
+  },
+  {
+    "question": "Which protocol finds the hardware address of a machine when only its IP address is known?",
+    "type": "paraphrase",
+    "file": "Computer Networks.pdf",
+    "pages": [5],
+    "answer": "ARP (Address Resolution Protocol), which maps an IP address to a MAC address on the local network."
+  },
+  {
+    "question": "What is the difference between method overloading and overriding?",
+    "type": "comparison",
+    "file": "Object-Oriented Programming.pdf",
+    "pages": [3],
+    "answer": "Overloading: same name, different parameters, in one class, resolved at compile time. Overriding: same signature in base and derived class, resolved at run time through virtual functions."
+  },
+  {
+    "question": "Why can't I create an object of a class that has a function declared with = 0?",
+    "type": "paraphrase",
+    "file": "Object-Oriented Programming.pdf",
+    "pages": [4],
+    "answer": "A function with = 0 is pure virtual, so the class is abstract; abstract classes cannot be instantiated, only used as base classes."
+  },
+  {
+    "question": "Which access specifier lets a child class use a member but hides it from the rest of the program?",
+    "type": "paraphrase",
+    "file": "Object-Oriented Programming.pdf",
+    "pages": [6],
+    "answer": "protected."
+  },
+  {
+    "question": "What is the diamond problem and how does virtual inheritance solve it?",
+    "type": "definition",
+    "file": "Object-Oriented Programming.pdf",
+    "pages": [2],
+    "answer": "When D inherits from B and C that both inherit from A, D gets two copies of A; virtual inheritance keeps one shared copy."
+  },
+  {
+    "question": "What is the capital of France?",
+    "type": "not in the notes",
+    "file": null,
+    "pages": [],
+    "answer": null
+  },
+  {
+    "question": "How does the Linux Completely Fair Scheduler choose the next task to run?",
+    "type": "not in the notes",
+    "file": null,
+    "pages": [],
+    "answer": null
+  },
+  {
+    "question": "How does BGP choose routes between autonomous systems?",
+    "type": "not in the notes",
+    "file": null,
+    "pages": [],
+    "answer": null
+  }
+]

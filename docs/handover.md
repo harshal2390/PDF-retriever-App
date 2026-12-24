@@ -1,8 +1,8 @@
-# Handover (updated: 2026-12-20)
+# Handover (updated: 2026-12-24)
 
 ## Where we are
 
-Spec v1.4, decisions D-001 to D-029, flows in `docs/flow.md`. Slices 1-3 and the follow-up fixes up to D-027 are committed (412add5 and later). D-028 (reranker cutoff, BM25) and D-029 (Tavily, phone menu, lazy pages) are built and checked, **not committed**. Next: Harshal adds a Tavily key and checks, then Slice 4.
+Spec v1.4, decisions D-001 to D-031, flows in `docs/flow.md`. Slices 1-3, BM25 and Tavily are committed (d9c3549). Slice 4 has started: hosting is decided (D-030) and the demo documents, demo chat and quality check are built and run (D-031), **not committed**. Next: Harshal checks and commits, then the deployment steps.
 
 ## Done
 
@@ -30,17 +30,23 @@ Spec v1.4, decisions D-001 to D-029, flows in `docs/flow.md`. Slices 1-3 and the
 
 - 2026-12-21 (D-027): citations show as superscripts after the punctuation ("views.⁷ ⁹"); fixed answers showing above their question (both messages had the same `created_at`), with a test, and the 3 tied answers in the dev database. Checked: 61 tests, ruff, lint, build; Edge screenshots of the two reported answers; the OS chat now shows question → answer. Prompt rule added: a citation on every list item and table row (live: 6/6 answers cited every item or row).
 
-- 2026-12-21: learning lab `backend/scripts/explore_search.py`: prints every search stage for one question (keyword query, vector top 20, keyword top 20, RRF sums, reranker before/after) and checks the real retriever picks the same 6. Run without arguments to list chats. Checked on "types of operating systems" and "What are the limitations of BERT?": same 6 ✓. Also fixed the `ingest.py` top comment (headings are embedded one per line, not joined with " > ").
+- 2026-12-21: fixed the `ingest.py` top comment (headings are embedded one per line, not joined with " > ").
 
-- 2026-12-22 (D-028): reranker scores shown 0-100, passages below 10 dropped (`RERANKER_MIN_SCORE`); keyword search ranked with BM25 written in SQL. `scripts/explore_search.py` shows both. Checked: tests, explore script on 4 real questions ("capital of France?" now sends no passages), script and app agree.
+- 2026-12-22 (D-028): reranker scores shown 0-100, passages below 10 dropped (`RERANKER_MIN_SCORE`); keyword search ranked with BM25 written in SQL. Checked: tests, 4 real questions ("capital of France?" now sends no passages).
 - 2026-12-22 (D-029): web search through Tavily (`tavily-python`, `TAVILY_API_KEY`; `ddgs` removed); phone menu (shadcn `sheet`; the sidebar is now always a column, desktop in the resizable panel, phones in the slide-out menu); pages and layouts load lazily (first download 1,049 kB → 503 kB). Checked: 66 tests, ruff, lint, build; Edge on test ports: phone menu opens, closes when a chat is picked, Search opens the palette; desktop resize/collapse unchanged; every page loads. **Not checked live: Tavily (no key yet).**
+
+- 2026-12-22 (D-030): hosting decided: frontend on Vercel, backend in Docker on the Oracle Always Free ARM VM behind Caddy (HTTPS), database on Supabase Postgres, deploying by hand first.
+- 2026-12-24 (D-031): removed `scripts/explore_search.py` and its doc mentions. Wrote 4 demo PDFs (OS, DBMS, Computer Networks, OOP; 27 pages; topics of Harshal's placement notes in new wording, made with Edge headless) in `backend/scripts/demo_docs/`. `seed.py` now also creates the "Placement notes (demo)" chat and indexes them (89 chunks). New `scripts/eval_rag.py` + `eval_questions.json` (20 questions); the search SQL also returns each search's rank. Results: final search 17/17 hit@6, MRR 1.00, 3/3 unanswerable questions got no passages; answers grounded 20/20, correct 20/20, cited 19/20. Checked: 66 tests, ruff, seed run twice (second run skips everything).
 
 ## In progress (exact next step)
 
-- **Harshal:** get a free key at tavily.com, put `TAVILY_API_KEY=...` in `backend/.env`, `uv sync` and `npm install` (new: `tavily-python`, shadcn `sheet`; removed: `ddgs`), restart, ask a question with the Web toggle on: web sources should appear after the document sources. Then commit.
-
-- **Harshal:** `cd backend && uv sync && uv run alembic upgrade head` (the migration only rebuilds the keyword column; no re-upload needed), `uv run pytest`, then start the backend: the log must say `Embedding model loaded on cuda:0` and `Reranker loaded on cuda:0` (the first start downloads the MiniLM reranker, ~90 MB). `cd frontend && npm install && npm run dev`. Walk the Slice 3 checklist (below), then commit.
-- **Then:** plan Slice 4.
+- **Harshal:** check Slice 4 so far, then commit:
+  - `cd backend && uv run pytest`, then `uv run python scripts/seed.py` (creates the demo chat if it isn't there yet; ~1.5 min).
+  - Log in as `user1@mail.com`: the chat "Placement notes (demo)" has 4 ready documents; ask "What does ACID stand for?" and open a cited page.
+  - `uv run python scripts/eval_rag.py` prints the search table (free); `--answers` also judges the answers (~40 Groq calls, ~4.5 min).
+  - Open the 4 PDFs in `backend/scripts/demo_docs/` and read them once before committing (they are committed and will be public in the demo).
+- **Then (Slice 4, D-030):** `backend/Dockerfile` + `docker-compose.yml` (backend + Caddy), move the database to Supabase Postgres (check its Postgres and pgvector versions support `hnsw.iterative_scan` first), Oracle VM setup with the ARM check, Vercel for the frontend, speed check on the server CPU, README.
+- **Possible fix found by the eval:** keyword search can't see headings (D-031); including the heading in `search_vector` would fix the ACID miss. Decide later.
 
 Slice 3 checklist (browser):
 - Ask in a chat with a ready PDF: the question shows with "Thinking…", then the whole answer; a table renders as a table; `[1]` opens the sources panel at that passage; "Open file" opens the PDF at the cited page.
@@ -67,9 +73,8 @@ Rules: each slice works from UI to API to DB and is testable in the browser; fre
    - Dashboard endpoint + page, Ctrl+K palette.
    - Input from the 2026-12-20 walkthrough: the `simple` full-text config with all-words matching found 0 hits for "What are the limitations of BERT?", and any-word matching ranked stopword noise first, so keyword search needs stopword handling (options when planning), and the reranker is needed to fix the RRF order.
 4. **Deployment + eval + speed check**:
-   - Oracle Always Free VM (D-015): check torch + Docling on ARM first; Postgres + pgvector, HTTPS, the frontend build, environment variables.
-   - `seed.py`: a sample chat with documents already indexed, for demos.
-   - `scripts/eval_retrieval.py` with a question set (also checks the MiniLM reranker, D-025).
+   - D-030: backend in Docker on the Oracle Always Free ARM VM (check torch + Docling on ARM first) behind Caddy (HTTPS); database on Supabase Postgres; frontend on Vercel; environment variables.
+   - Done (D-031): `seed.py` demo chat with 4 demo PDFs; `scripts/eval_rag.py` with 20 questions (search stages + LLM-judged answers).
    - Speed check: first token in about 2 s (spec 5.2) on the server's CPU.
    - README rewrite.
 
