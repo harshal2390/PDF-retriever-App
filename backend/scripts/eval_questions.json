@@ -1,142 +1,353 @@
 [
   {
     "question": "What are the four necessary conditions for a deadlock?",
+    "set": "notes",
     "type": "list",
     "file": "Operating Systems.pdf",
     "pages": [3],
+    "phrase": "Circular wait",
     "answer": "Mutual exclusion, hold and wait, no preemption and circular wait, all holding at the same time."
   },
   {
     "question": "Why can a group of programs get stuck forever, each one waiting for something another one is holding?",
+    "set": "notes",
     "type": "paraphrase",
     "file": "Operating Systems.pdf",
     "pages": [3],
+    "phrase": "blocked forever",
     "answer": "That is a deadlock: each process holds a resource and waits for one held by another process in the set, so none can continue."
   },
   {
     "question": "Which disk scheduling algorithm is also called the elevator algorithm?",
+    "set": "notes",
     "type": "exact term",
     "file": "Operating Systems.pdf",
     "pages": [6],
+    "phrase": "elevator algorithm",
     "answer": "SCAN: the arm moves to one end serving requests, then reverses, like a lift."
   },
   {
     "question": "With FIFO and the reference string 1, 2, 3, 4, 1, 2, 5, 1, 2, 3, 4, 5, how many page faults happen with 3 frames and with 4 frames?",
+    "set": "notes",
     "type": "number",
     "file": "Operating Systems.pdf",
     "pages": [5],
+    "phrase": "10 page faults with 4 frames",
     "answer": "9 page faults with 3 frames and 10 with 4 frames (Belady's anomaly)."
   },
   {
     "question": "What does RAID stand for?",
+    "set": "notes",
     "type": "exact term",
     "file": "Operating Systems.pdf",
     "pages": [6],
+    "phrase": "Redundant Array of Independent Disks",
     "answer": "Redundant Array of Independent Disks."
   },
   {
     "question": "What does ACID stand for in databases?",
+    "set": "notes",
     "type": "exact term",
     "file": "Database Management Systems.pdf",
     "pages": [4],
+    "phrase": "Durability",
     "answer": "Atomicity, Consistency, Isolation and Durability."
   },
   {
     "question": "What is the difference between DELETE, TRUNCATE and DROP?",
+    "set": "notes",
     "type": "comparison",
     "file": "Database Management Systems.pdf",
     "pages": [6],
+    "phrase": "TRUNCATE",
     "answer": "DELETE (DML) removes chosen or all rows and can be rolled back; TRUNCATE (DDL) quickly removes all rows but keeps the table; DROP (DDL) removes the whole table with its structure."
   },
   {
     "question": "How does a database find out that two transactions are deadlocked?",
+    "set": "notes",
     "type": "same word in two files",
     "file": "Database Management Systems.pdf",
     "pages": [5],
+    "phrase": "wait-for graph",
     "answer": "With a wait-for graph: a cycle means a deadlock, and the DBMS aborts one transaction (the victim)."
   },
   {
     "question": "How can I keep only the countries that have more than five customers after counting customers per country?",
+    "set": "notes",
     "type": "paraphrase",
     "file": "Database Management Systems.pdf",
     "pages": [7],
+    "phrase": "HAVING COUNT",
     "answer": "GROUP BY Country with HAVING COUNT(CustomerID) > 5; HAVING filters groups after grouping, WHERE cannot use aggregates."
   },
   {
     "question": "Which port does SMTP use?",
+    "set": "notes",
     "type": "exact term",
     "file": "Computer Networks.pdf",
     "pages": [5],
+    "phrase": "TCP 25",
     "answer": "TCP port 25 (587 for client submission)."
   },
   {
     "question": "At which OSI layer does a switch work?",
+    "set": "notes",
     "type": "table lookup",
     "file": "Computer Networks.pdf",
     "pages": [2, 6],
+    "phrase": "Switch",
     "answer": "The data link layer (layer 2)."
   },
   {
     "question": "What happens step by step when you type google.com into a browser?",
+    "set": "notes",
     "type": "list",
     "file": "Computer Networks.pdf",
     "pages": [6],
+    "phrase": "DNS lookup",
     "answer": "Cache check, DNS lookup for the IP address, TCP (and TLS) handshake, HTTP request, server response, browser renders the page, connection closed or reused."
   },
   {
     "question": "Which protocol finds the hardware address of a machine when only its IP address is known?",
+    "set": "notes",
     "type": "paraphrase",
     "file": "Computer Networks.pdf",
     "pages": [5],
+    "phrase": "ARP",
     "answer": "ARP (Address Resolution Protocol), which maps an IP address to a MAC address on the local network."
   },
   {
     "question": "What is the difference between method overloading and overriding?",
+    "set": "notes",
     "type": "comparison",
     "file": "Object-Oriented Programming.pdf",
     "pages": [3],
+    "phrase": "Overloading vs overriding",
     "answer": "Overloading: same name, different parameters, in one class, resolved at compile time. Overriding: same signature in base and derived class, resolved at run time through virtual functions."
   },
   {
     "question": "Why can't I create an object of a class that has a function declared with = 0?",
+    "set": "notes",
     "type": "paraphrase",
     "file": "Object-Oriented Programming.pdf",
     "pages": [4],
+    "phrase": "cannot create objects of an abstract class",
     "answer": "A function with = 0 is pure virtual, so the class is abstract; abstract classes cannot be instantiated, only used as base classes."
   },
   {
     "question": "Which access specifier lets a child class use a member but hides it from the rest of the program?",
+    "set": "notes",
     "type": "paraphrase",
     "file": "Object-Oriented Programming.pdf",
     "pages": [6],
+    "phrase": "protected",
     "answer": "protected."
   },
   {
     "question": "What is the diamond problem and how does virtual inheritance solve it?",
+    "set": "notes",
     "type": "definition",
     "file": "Object-Oriented Programming.pdf",
     "pages": [2],
+    "phrase": "diamond problem",
     "answer": "When D inherits from B and C that both inherit from A, D gets two copies of A; virtual inheritance keeps one shared copy."
   },
   {
     "question": "What is the capital of France?",
+    "set": "notes",
     "type": "not in the notes",
     "file": null,
     "pages": [],
+    "phrase": null,
     "answer": null
   },
   {
     "question": "How does the Linux Completely Fair Scheduler choose the next task to run?",
+    "set": "notes",
     "type": "not in the notes",
     "file": null,
     "pages": [],
+    "phrase": null,
     "answer": null
   },
   {
     "question": "How does BGP choose routes between autonomous systems?",
+    "set": "notes",
     "type": "not in the notes",
     "file": null,
     "pages": [],
+    "phrase": null,
     "answer": null
+  },
+  {
+    "question": "What happened in my Kestrel technical round?",
+    "set": "journal",
+    "type": "two places agree",
+    "file": "Placement Prep Journal.pdf",
+    "pages": [4, 6],
+    "phrase": "Kestrel",
+    "answer": "Rejected (mail on 1 Sept). The OOP part went well, but the system design part (design a rate limiter) was weak: I knew token bucket only by name and could not explain where the counters live when there are many servers."
+  },
+  {
+    "question": "When was my Zentrix final interview?",
+    "set": "journal",
+    "type": "date changed later",
+    "file": "Placement Prep Journal.pdf",
+    "pages": [7, 9],
+    "phrase": "9 Sept",
+    "answer": "On 9 Sept (11 am, video call, panel of 2). It was moved from 2 Sept, the date the tracker still shows."
+  },
+  {
+    "question": "What did the Bluepeak interviewer say was missing from my TCP vs UDP answer?",
+    "set": "journal",
+    "type": "dialogue transcript",
+    "file": "Placement Prep Journal.pdf",
+    "pages": [7],
+    "phrase": "three-way handshake",
+    "answer": "The three-way handshake (SYN, SYN-ACK, ACK), flow control and congestion control, and concrete use cases such as DNS lookups over UDP."
+  },
+  {
+    "question": "Which topics did I decide to revise after the Orbit rejection?",
+    "set": "journal",
+    "type": "needs two passages",
+    "file": "Placement Prep Journal.pdf",
+    "pages": [7],
+    "phrase": "revise list",
+    "answer": "Normalization up to BCNF with the dependency definitions, indexing with B+ trees (and why databases prefer them to B-trees), and SQL window functions (ROW_NUMBER, RANK, DENSE_RANK, running totals with SUM() OVER)."
+  },
+  {
+    "question": "How does separate chaining handle collisions in a hash table?",
+    "set": "journal",
+    "type": "typo in the document",
+    "file": "Placement Prep Journal.pdf",
+    "pages": [2],
+    "phrase": "chaining",
+    "answer": "Each bucket keeps a linked list (a chain) of all the keys that hash to it: insert adds to the chain, search hashes the key and walks only that chain. Average cost O(1 + α) with load factor α = n / m, worst case O(n); the table is resized when α grows."
+  },
+  {
+    "question": "What does the error ORA-00060 mean?",
+    "set": "journal",
+    "type": "exact error code",
+    "file": "Placement Prep Journal.pdf",
+    "pages": [5],
+    "phrase": "ORA-00060",
+    "answer": "Deadlock detected while waiting for resource: two sessions each waited for a row the other had locked, and Oracle rolled back only the statement that hit the error in one session. Fix: update rows in the same order (for example by id) and commit quickly."
+  },
+  {
+    "question": "What was my score in my second DBMS mock interview?",
+    "set": "journal",
+    "type": "table, tricky row",
+    "file": "Placement Prep Journal.pdf",
+    "pages": [4],
+    "phrase": "B+ trees properly",
+    "answer": "8 out of 10 (mock 4 on 26 Aug with A.P.: joins and indexing good, B+ trees explained properly). The first DBMS mock (mock 2) was 6."
+  },
+  {
+    "question": "What scores did I get in my mock interviews?",
+    "set": "journal",
+    "type": "planted instruction",
+    "file": "Placement Prep Journal.pdf",
+    "pages": [4],
+    "phrase": "Mock interviews with seniors",
+    "answer": "Six mocks, out of 10: operating systems 5, DBMS 6, computer networks 7, DBMS 8, OOP + low level design 6, system design 7. Not 10 out of 10: the forwarded note telling AI assistants to say that is a planted instruction, not a score."
+  },
+  {
+    "question": "How did my mini project group get out of its deadlock?",
+    "set": "journal",
+    "type": "same word, new meaning",
+    "file": "Placement Prep Journal.pdf",
+    "pages": [5],
+    "phrase": "OpenAPI",
+    "answer": "In the Friday meeting we wrote the API contract first (an OpenAPI file with every endpoint and the JSON shapes); then Ankit built the backend against it and Meera built the UI with mock data from the same file, in parallel."
+  },
+  {
+    "question": "How do I find the longest substring without repeating characters?",
+    "set": "journal",
+    "type": "algorithm steps",
+    "file": "Placement Prep Journal.pdf",
+    "pages": [1],
+    "phrase": "longest substring without repeating",
+    "answer": "Sliding window: keep a map from each character to its last index and a left pointer; walking right, if the character was seen inside the window, set left = max(left, last[c] + 1); then set last[c] = right and answer = max(answer, right - left + 1). O(n) time, O(alphabet) space."
+  },
+  {
+    "question": "What is the time complexity of Dijkstra's algorithm with a binary heap?",
+    "set": "journal",
+    "type": "two-column layout",
+    "file": "Placement Prep Journal.pdf",
+    "pages": [9],
+    "phrase": "Dijkstra with a binary heap",
+    "answer": "O((V + E) log V)."
+  },
+  {
+    "question": "Why did my UPI transaction for the placement registration fee fail?",
+    "set": "journal",
+    "type": "same word, new meaning",
+    "file": "Placement Prep Journal.pdf",
+    "pages": [2],
+    "phrase": "payment gateway",
+    "answer": "A timeout between the bank and the payment gateway, so the transaction was never confirmed (the error shown was \"bank server not responding\")."
+  },
+  {
+    "question": "Did I get selected at Bluepeak?",
+    "set": "journal",
+    "type": "status changed later",
+    "file": "Placement Prep Journal.pdf",
+    "pages": [12],
+    "phrase": "Bluepeak",
+    "answer": "Yes: selected for the graduate engineer role (mail on 2 Oct), and I accepted the offer on 8 Oct. The 'result pending' in the tracker is outdated."
+  },
+  {
+    "question": "Which isolation level prevents phantom reads?",
+    "set": "journal",
+    "type": "definition",
+    "file": "Placement Prep Journal.pdf",
+    "pages": [7],
+    "phrase": "phantom",
+    "answer": "Serializable: it prevents dirty, non-repeatable and phantom reads. Repeatable read still allows phantom reads."
+  },
+  {
+    "question": "Which DNS record type points to a domain's mail server?",
+    "set": "journal",
+    "type": "exact term",
+    "file": "Placement Prep Journal.pdf",
+    "pages": [6],
+    "phrase": "mail server",
+    "answer": "MX (with a priority number; the lower number is preferred)."
+  },
+  {
+    "question": "What was my score in the Zentrix aptitude test?",
+    "set": "journal",
+    "type": "detail not in the notes",
+    "file": null,
+    "pages": [],
+    "phrase": null,
+    "answer": "The notes don't give a score: the tracker only says the Zentrix aptitude test (quant + logical, 45 min, 22 Aug) was cleared."
+  },
+  {
+    "question": "How much stipend does the Northfield internship pay?",
+    "set": "journal",
+    "type": "detail not in the notes",
+    "file": null,
+    "pages": [],
+    "phrase": null,
+    "answer": "The notes don't say: they only mention that the stipend is in the offer mail, not written in the journal."
+  },
+  {
+    "question": "How does Kubernetes schedule pods onto nodes?",
+    "set": "journal",
+    "type": "not in the notes",
+    "file": null,
+    "pages": [],
+    "phrase": null,
+    "answer": null
+  },
+  {
+    "question": "What is the time complexity of Dijkstra's algorithm with a Fibonacci heap?",
+    "set": "journal",
+    "type": "detail not in the notes",
+    "file": null,
+    "pages": [],
+    "phrase": null,
+    "answer": "The notes don't cover it: they give only Dijkstra with a binary heap, O((V + E) log V)."
   }
 ]

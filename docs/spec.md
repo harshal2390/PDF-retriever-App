@@ -260,9 +260,9 @@ backend/
   tests/                   # conftest.py, test_<feature>.py (LLM, embeddings, storage mocked)
   scripts/
     seed.py                # test user + demo chat (uploads and indexes demo_docs/, D-031)
-    eval_rag.py            # search and answer quality check (D-031)
-    eval_questions.json    # 20 questions with the document and page that answer each
-    demo_docs/             # 4 demo PDFs written for this project
+    eval_rag.py            # search and answer quality check (D-031, D-032)
+    eval_questions.json    # 39 questions in 2 sets, with the document, page and phrase that answer each
+    demo_docs/             # 5 demo PDFs written for this project (4 tidy notes + a messy journal)
 ```
 
 Layering: `router.py` (HTTP only) → `service.py` (logic + DB) → `models.py`. Routers never hold logic; services never touch `Request`/`Response`.

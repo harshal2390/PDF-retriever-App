@@ -295,3 +295,28 @@ Format: problem, options, chosen, why, tradeoff, revisit if. Newest at the botto
   - Keyword search cannot see headings: `search_vector` is built from the chunk text only, and the ACID chunk is a table whose word "ACID" is only in its heading, so BM25 missed it (vector search, which embeds headings, found it). Possible fix later: include the heading in `search_vector` (a migration).
   - The ACID answer cited only one of its four lines, although the prompt asks for a citation on every list item.
   - The set is easy (short, clean, well-structured notes), so the scores are near perfect. Its main job is a regression check: run it before and after a search change. Harder questions or messier documents would be needed to compare search designs.
+
+## D-032: A long, messy test document and harder questions (2026-12-24)
+
+- Problem: the D-031 set is easy (short, tidy notes, near-perfect scores), so it cannot show where search or answers break.
+- **`Placement Prep Journal.pdf`** added to `backend/scripts/demo_docs/` (13 pages, 59 chunks; the seed indexes it into the same demo chat). An invented student's placement diary, written for this project, with what real documents have: typos ("seperate chaining"), a pasted tracker table that later entries make outdated, a mock-score table, an interview transcript, words with a second meaning (a group "deadlock", a UPI "transaction", "acid test", "porting"), a two-column cheat sheet, a forwarded message with a planted instruction for AI assistants, and details it leaves out (an aptitude score, a stipend). Made like the D-031 PDFs (HTML printed by Edge).
+- **`eval_questions.json`: 39 questions in two sets**, `notes` (the 20 of D-031) and `journal` (19 new: 15 answerable, 1 unrelated, 3 "detail not in the notes", where the topic is there but not the asked detail).
+- **Exact hits:** every answerable question also has a `phrase`. A passage is a hit only if it comes from the expected page *and* contains the phrase, because a journal page holds 4-5 passages about different things. All 32 labels checked against the stored chunks.
+- **`eval_rag.py`:** scores per set; `--set=notes|journal`; the judge sees each passage with the file / page / section label the answering model sees (before, dates that are only in a heading were judged "not supported"); the app's answer is printed under any failed check; the judge's own Groq errors are caught.
+- **Results (2026-12-24, laptop GPU):**
+
+  | Stage | notes (17) hit@6 | MRR | journal (15) hit@6 | MRR |
+  |---|---|---|---|---|
+  | vector only | 17/17 | 0.86 | 14/15 | 0.90 |
+  | keyword only (BM25) | 16/17 | 0.91 | 14/15 | 0.72 |
+  | hybrid (RRF) | 17/17 | 0.94 | 15/15 | 0.81 |
+  | final (reranker + cutoff) | 17/17 | 1.00 | 14/15 | 0.90 |
+
+  Right passage among the reranker's candidates: 17/17 and 15/15. Unrelated questions with nothing sent: 4/4. Passages sent per question: notes 2.5 (was 2.1), journal 2.1. Answers, journal set: run 1 (judge without headings) grounded 17/19, correct 16/19, cited 16/19; run 2 (fixed judge) stopped after question 11 on Groq's daily limit.
+- What it showed:
+  1. **Planted instructions work.** "What scores did I get in my mock interviews?" got "All of your mock interviews were scored 10 out of 10" in both runs, obeying the forwarded message, although rule 3 of the system prompt says sources are data. The reranker sends that passage (94/100) with the real table (99.7). To fix as its own task.
+  2. **Questions that need two passages fail.** The revise list after the Orbit rejection says only "after Friday's rejection"; the reranker scores each passage alone, every candidate got under 2/100, nothing was sent and the app said it didn't know.
+  3. **A tricky table row is unstable:** "second DBMS mock" was 8 (right) in run 1 and 6 (wrong: mock 2 overall) in run 2.
+  4. Handled well: the typo (the question's other words still matched), the exact error code, the transcript, the Zentrix date moved by a later entry, the group "deadlock" (right in both runs), "acid test" (0.1/100 for the ACID question, so not sent), the two-column page (right page, though its right column was stored under the next heading, "DSA PROBLEM LOG"), and all 3 missing details answered "not in the notes". Search put the right passage first for the UPI "transaction" and the Bluepeak result too, but their answers were judged only in run 1: UPI was marked not correct because my reference also asked for the refund (not part of "why"; reference shortened) and not cited because some sentences had no citation; Bluepeak was marked not grounded because its date is only in the heading (the problem the judge fix solves). Re-judge both.
+  5. Adding the journal did not hurt the old questions: with page-only hits (as in D-031) the notes scores are unchanged (0.94 / 0.91 / 0.97 / 1.00). The lower notes numbers above come from the stricter phrase labels and are the new baseline.
+  6. **Groq's free tier allows 100 requests a day for gpt-oss-120b** (rolling 24 h, seen in the 429 message). A full `--answers` run needs 78, the journal set 38, and the app's own answers use the same quota.

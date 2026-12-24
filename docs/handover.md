@@ -2,7 +2,7 @@
 
 ## Where we are
 
-Spec v1.4, decisions D-001 to D-031, flows in `docs/flow.md`. Slices 1-3, BM25 and Tavily are committed (d9c3549). Slice 4 has started: hosting is decided (D-030) and the demo documents, demo chat and quality check are built and run (D-031), **not committed**. Next: Harshal checks and commits, then the deployment steps.
+Spec v1.4, decisions D-001 to D-032, flows in `docs/flow.md`. Slices 1-3, BM25 and Tavily are committed (d9c3549). Slice 4 continues: hosting is decided (D-030); the demo documents, demo chat and quality check are committed (D-031, f01a338); the messy test journal with 19 harder questions is built and run (D-032), **not committed**. Next: Harshal checks and commits D-032, then the deployment steps.
 
 ## Done
 
@@ -37,16 +37,20 @@ Spec v1.4, decisions D-001 to D-031, flows in `docs/flow.md`. Slices 1-3, BM25 a
 
 - 2026-12-22 (D-030): hosting decided: frontend on Vercel, backend in Docker on the Oracle Always Free ARM VM behind Caddy (HTTPS), database on Supabase Postgres, deploying by hand first.
 - 2026-12-24 (D-031): removed `scripts/explore_search.py` and its doc mentions. Wrote 4 demo PDFs (OS, DBMS, Computer Networks, OOP; 27 pages; topics of Harshal's placement notes in new wording, made with Edge headless) in `backend/scripts/demo_docs/`. `seed.py` now also creates the "Placement notes (demo)" chat and indexes them (89 chunks). New `scripts/eval_rag.py` + `eval_questions.json` (20 questions); the search SQL also returns each search's rank. Results: final search 17/17 hit@6, MRR 1.00, 3/3 unanswerable questions got no passages; answers grounded 20/20, correct 20/20, cited 19/20. Checked: 66 tests, ruff, seed run twice (second run skips everything).
+- 2026-12-24 (D-032): wrote `Placement Prep Journal.pdf` (13 pages of messy diary notes with typos, outdated tables, a planted instruction, missing details), indexed by the seed (59 chunks). `eval_questions.json` now has 39 questions in two sets (`notes`, `journal`) and a `phrase` per answerable question for exact hits; `eval_rag.py` reports per set, takes `--set=`, shows the judge the passage labels, prints failed answers and catches the judge's Groq errors. Journal results: final search 14/15, MRR 0.90; answers (run 1) grounded 17/19, correct 16/19, cited 16/19. Found: planted instructions are obeyed, two-passage questions get nothing, a tricky table row is unstable, Groq allows 100 requests a day. Also renamed the demo chat back from "Placement notes" to "Placement notes (demo)": the seed and the eval find it by that title. Checked: ruff, labels against the stored chunks, eval Part 1 on all 39, Part 2 on the journal (twice; run 2 stopped at question 12 on the Groq limit).
 
 ## In progress (exact next step)
 
-- **Harshal:** check Slice 4 so far, then commit:
-  - `cd backend && uv run pytest`, then `uv run python scripts/seed.py` (creates the demo chat if it isn't there yet; ~1.5 min).
-  - Log in as `user1@mail.com`: the chat "Placement notes (demo)" has 4 ready documents; ask "What does ACID stand for?" and open a cited page.
-  - `uv run python scripts/eval_rag.py` prints the search table (free); `--answers` also judges the answers (~40 Groq calls, ~4.5 min).
-  - Open the 4 PDFs in `backend/scripts/demo_docs/` and read them once before committing (they are committed and will be public in the demo).
+- **Harshal:** check D-032, then commit:
+  - `cd backend && uv run pytest`, then `uv run python scripts/seed.py` (adds the journal to the demo chat if it isn't there yet; skips what exists).
+  - Log in as `user1@mail.com`: the chat "Placement notes (demo)" has 5 ready documents; ask "What does ACID stand for?" and open a cited page. Don't rename this chat: the seed and the eval find it by its title.
+  - `uv run python scripts/eval_rag.py` prints the search table (free, ~1 min); `--answers --set=journal` also judges the journal answers (38 Groq calls, ~4.5 min). Groq's free tier allows 100 gpt-oss-120b requests a day, so run one set at a time. Re-judge the journal set once the quota is back (run 2 stopped at question 12).
+  - Open the 5 PDFs in `backend/scripts/demo_docs/` and read them once before committing (they are committed and will be public in the demo).
 - **Then (Slice 4, D-030):** `backend/Dockerfile` + `docker-compose.yml` (backend + Caddy), move the database to Supabase Postgres (check its Postgres and pgvector versions support `hnsw.iterative_scan` first), Oracle VM setup with the ARM check, Vercel for the frontend, speed check on the server CPU, README.
-- **Possible fix found by the eval:** keyword search can't see headings (D-031); including the heading in `search_vector` would fix the ACID miss. Decide later.
+- **Fixes found by the eval (each its own task, Harshal decides; run the eval before and after):**
+  - Planted instructions in a document are obeyed (D-032): the most important. Options to weigh: stronger prompt wording and marking where each passage starts and ends, a check of the answer against the passages, or both.
+  - Questions that need two passages get nothing (D-032): the reranker scores passages one by one.
+  - Keyword search can't see headings (D-031): including the heading in `search_vector` would fix the ACID miss.
 
 Slice 3 checklist (browser):
 - Ask in a chat with a ready PDF: the question shows with "Thinking…", then the whole answer; a table renders as a table; `[1]` opens the sources panel at that passage; "Open file" opens the PDF at the cited page.
@@ -74,7 +78,7 @@ Rules: each slice works from UI to API to DB and is testable in the browser; fre
    - Input from the 2026-12-20 walkthrough: the `simple` full-text config with all-words matching found 0 hits for "What are the limitations of BERT?", and any-word matching ranked stopword noise first, so keyword search needs stopword handling (options when planning), and the reranker is needed to fix the RRF order.
 4. **Deployment + eval + speed check**:
    - D-030: backend in Docker on the Oracle Always Free ARM VM (check torch + Docling on ARM first) behind Caddy (HTTPS); database on Supabase Postgres; frontend on Vercel; environment variables.
-   - Done (D-031): `seed.py` demo chat with 4 demo PDFs; `scripts/eval_rag.py` with 20 questions (search stages + LLM-judged answers).
+   - Done (D-031, D-032): `seed.py` demo chat with 5 demo PDFs (4 tidy notes + a messy journal); `scripts/eval_rag.py` with 39 questions in two sets (search stages + LLM-judged answers).
    - Speed check: first token in about 2 s (spec 5.2) on the server's CPU.
    - README rewrite.
 
@@ -82,7 +86,7 @@ Rules: each slice works from UI to API to DB and is testable in the browser; fre
 
 - The README still describes the old app; rewritten in Slice 4.
 - Indexing runs inside the API process (BackgroundTasks). Every `fastapi dev` reload restarts it, so a document that is indexing while you edit backend code becomes `failed` ("interrupted"); upload it again.
-- Groq free-tier limits are changing (reports of ~100 requests per day per model from 2026-12-14). A 429 shows "The AI service is busy". Each answer also makes a title call while the chat is "New chat".
+- Groq free tier: 100 requests a day for gpt-oss-120b, over a rolling 24 hours (seen in a 429 message on 2026-12-24). The deployed app shares it, so about 100 answers a day on the default model; after that every question shows "The AI service is busy". Each answer also makes a title call (on the smaller title model) while the chat is "New chat".
 - Web search (Tavily free plan): 1,000 credits a month, 1 per basic search. Out of credits or no key → documents only, logged as a warning but not shown to the user.
 - The console shows "Encountered a script tag while rendering React component": probably from `next-themes` (its theme script) with React 19, not from Slice 3. Harmless.
 - The first JS download is 503 kB after lazy pages (Vite still warns above 500 kB): React, Redux, the router and the UI base. Fine for now.
