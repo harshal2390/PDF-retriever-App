@@ -1,7 +1,7 @@
 """Documents: the two upload steps with every check, view link, delete, and indexing.
 
 The browser's upload to Supabase is played by putting bytes into `fake_storage.files`.
-Indexing tests run the real Docling + chunker on a small Markdown file, with a fake
+Indexing tests run the real file reader on a small Markdown file, with a fake
 embedding model (the real one is slow and not what these tests check).
 """
 

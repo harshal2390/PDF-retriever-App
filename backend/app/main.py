@@ -22,7 +22,6 @@ from app.core.config import get_settings
 from app.core.database import DbSession, SessionLocal
 from app.core.errors import register_error_handlers
 from app.dashboard.router import router as dashboard_router
-from app.documents.ingest import get_document_pipeline
 from app.documents.models import Document
 from app.documents.router import router as documents_router
 from app.rag.embeddings import get_embedding_model
@@ -41,7 +40,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info("Embedding model loaded on %s", model.device)  # cuda:0 on the laptop, cpu on the server
     reranker = await asyncio.to_thread(get_reranker)
     logger.info("Reranker loaded on %s", reranker.device)
-    await asyncio.to_thread(get_document_pipeline)
 
     # Background jobs live in this process, so a restart stops them half way. Their
     # documents would show "processing" forever; mark them failed so the user can retry.
