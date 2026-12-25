@@ -9,7 +9,7 @@ This file holds only what rarely changes. Specific choices (models, settings, li
 - Backend: Python 3.12, uv, FastAPI (async), SQLAlchemy 2 async + asyncpg, Alembic, pydantic-settings
 - Database: PostgreSQL 18 + pgvector
 - Auth: single JWT access token in localStorage (PyJWT), Argon2id passwords (pwdlib), no refresh token
-- RAG: Docling for parsing and chunking, local embedding and reranker models (sentence-transformers), hybrid search written in SQL, Groq LLMs via LangChain, a web search API. Local models use the GPU when there is one, otherwise the CPU. Which models and settings: docs/decisions.md
+- RAG: our own light file reader (pdfplumber, python-docx) for parsing and chunking, embedding and reranker models on Cloudflare Workers AI (called with httpx), hybrid search written in SQL, Groq LLMs via LangChain, a web search API. No AI model runs on our server: it must stay small enough for a free host. Which models and settings: docs/decisions.md
 - File storage: Supabase Storage, private bucket, signed upload/view URLs
 - Frontend: React + TypeScript + Vite, react-router, Redux Toolkit + RTK Query (through one axios instance), Tailwind CSS + shadcn/ui, react-hook-form, sonner toasts, react-markdown. Same patterns as FreelanceHub
 - Tests: pytest + httpx (backend; LLM, models, web search and storage mocked; the database is real and every test is rolled back)
@@ -20,23 +20,23 @@ This file holds only what rarely changes. Specific choices (models, settings, li
 
 Run backend and frontend in two separate terminals.
 
-- Install: `cd backend && uv sync` and `cd frontend && npm install`. Stop the backend first on Windows: it locks PyTorch's files while it runs.
-- Run dev: `cd backend && uv run fastapi dev app/main.py` (API on http://localhost:8000, docs at /docs) and `cd frontend && npm run dev` (app on http://localhost:5173). The backend loads the local models at startup; the first start downloads them.
+- Install: `cd backend && uv sync` and `cd frontend && npm install`. Stop the backend first on Windows: it locks the installed packages while it runs.
+- Run dev: `cd backend && uv run fastapi dev app/main.py` (API on http://localhost:8000, docs at /docs) and `cd frontend && npm run dev` (app on http://localhost:5173). Indexing and questions need internet: the models run on Cloudflare and Groq.
 - Test: `cd backend && uv run pytest`
 - Lint/format: `uv run ruff check .` and `uv run ruff format .` (backend), `npm run lint`, `npm run format` and `npm run build` (frontend)
 - Migrations: `uv run alembic revision --autogenerate -m "<name>"`, then `uv run alembic upgrade head`
 - Test user and demo chat: `uv run python scripts/seed.py` → `user1@mail.com` / `Pass@123`
-- Check search and answer quality: `uv run python scripts/eval_rag.py` (search only, free) or `... --answers` (also judges answers with the LLM). Needs the demo chat from `seed.py`.
+- Check search and answer quality: `uv run python scripts/eval_rag.py` (search only, no Groq calls) or `... --answers` (also judges answers with the LLM). Needs the demo chat from `seed.py`.
 - Settings come from `backend/.env` (template: `backend/.env.example`). Local database: `documindAI`; tests use the same database.
 
 ## Folder structure
 
 Backend (`backend/app`), organised by feature:
 
-- `main.py` builds the app (CORS, error handlers, routers, loads models at startup).
+- `main.py` builds the app (CORS, error handlers, routers) and, at startup, marks documents whose indexing was interrupted as failed.
 - `core/`: `config.py` (settings from `.env`), `database.py` (async engine, `get_db`, `Base`), `errors.py` (`AppError` + handlers), `storage.py` (Supabase).
-- Per feature (`auth/`, `chats/`, `documents/`, `dashboard/`, ...): `router.py` → `service.py` → `models.py`, plus `schemas.py` (pydantic). `auth/dependencies.py` has `get_current_user`. `documents/ingest.py` is the indexing pipeline.
-- `rag/`: the AI engine, no routes or tables: `embeddings.py`, `retriever.py` (hybrid search + rerank), `generator.py` (prompt, answer, title), `web_search.py`.
+- Per feature (`auth/`, `chats/`, `documents/`, `dashboard/`, ...): `router.py` → `service.py` → `models.py`, plus `schemas.py` (pydantic). `auth/dependencies.py` has `get_current_user`. `documents/ingest.py` is the indexing pipeline, `documents/reader.py` turns a file into chunks.
+- `rag/`: the AI engine, no routes or tables: `embeddings.py` (calls Cloudflare), `retriever.py` (hybrid search + rerank), `generator.py` (prompt, answer, title), `web_search.py`.
 - `alembic/` migrations, `tests/test_<feature>.py`, `scripts/` (seed, eval, demo documents).
 
 Frontend (`frontend/src`), organised by feature:

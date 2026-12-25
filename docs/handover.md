@@ -49,7 +49,7 @@ Spec v1.6, decisions D-001 to D-035, flows in `docs/flow.md`. Slices 1-3 and the
 ## In progress (exact next step)
 
 - **Deploy, in this order:**
-  1. Push `deploy-render` to GitHub (Render and Vercel deploy from there).
+  1. Done: `deploy-render` is pushed to GitHub (Render and Vercel deploy from there).
   2. Database: Harshal creates a Supabase database password (letters and numbers only) and turns the Data API off (the app doesn't use it for tables). Check Postgres 17+ and pgvector 0.8+. Create the tables from the laptop: `$env:DATABASE_URL = "postgresql+asyncpg://postgres.<ref>:<password>@<pooler-host>:5432/postgres?ssl=require"` (Session pooler), then `uv run alembic upgrade head`. Don't run the seed there: its password is public.
   3. Backend on Render: branch `deploy-render`, the commands are in the README; `PYTHON_VERSION` = a full 3.12 version, a new `JWT_SECRET`. Stop if it asks for a card.
   4. Frontend on Vercel: root `frontend`, `VITE_API_BASE_URL` = the Render address + `/api`; then `FRONTEND_URL` on Render = the Vercel address, no slash at the end.
@@ -92,7 +92,6 @@ Rules: each slice works from UI to API to DB and is testable in the browser; fre
 
 ## Known issues / notes
 
-- `CLAUDE.md` still names Docling, sentence-transformers, the GPU and loading models at startup (replaced by D-033 and D-035); Harshal decides about changing it.
 - Cloudflare's free 10,000 neurons a day are shared by the laptop and the live app: indexing and questions stop until the next day when they are used up.
 - Indexing runs inside the API process (BackgroundTasks). Every `fastapi dev` reload restarts it, so a document that is indexing while you edit backend code becomes `failed` ("interrupted"); upload it again.
 - Groq free tier: 100 requests a day for gpt-oss-120b, over a rolling 24 hours (seen in a 429 message on 2026-12-24). The deployed app shares it, so about 100 answers a day on the default model; after that every question shows "The AI service is busy". Each answer also makes a title call (on the smaller title model) while the chat is "New chat".
