@@ -1,18 +1,21 @@
 """The RAG engine: hybrid search on the real database, the web search, and how the prompt is built.
 
 Search tests insert chunks with hand-made vectors, so which chunk is "nearest" is known
-exactly. The embedding model and the reranker are fakes (the real ones are slow and
-not what these tests check); the SQL (vector search, full-text, RRF, filters) is real.
+exactly. The embedding model and the reranker are fakes (the real ones run on Cloudflare);
+the SQL (vector search, full-text, RRF, filters) is real.
 """
 
+import json
 import math
 import uuid
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import AppError
 from app.documents.models import EMBEDDING_DIMENSIONS, Document, DocumentChunk
 from app.rag import embeddings, generator, retriever, web_search
 
@@ -26,23 +29,26 @@ def direction(angle_degrees: float) -> list[float]:
 
 
 class FakeReranker:
-    """Scores each passage with `scores[content]` (default 0) and records what it saw."""
+    """Scores each passage with `scores[content]` (0-100, default 50) and records what it saw."""
 
     def __init__(self, scores: dict[str, float] | None = None) -> None:
         self.scores = scores or {}
-        self.pairs: list[tuple[str, str]] = []
+        self.passages: list[str] = []
 
-    def predict(self, pairs, batch_size=16):
-        self.pairs.extend(pairs)
-        return [self.scores.get(passage.split("\n")[-1], 0.0) for _question, passage in pairs]
+    async def score_passages(self, question: str, passages: list[str]) -> list[float]:
+        self.passages.extend(passages)
+        return [self.scores.get(passage.split("\n")[-1], 50.0) for passage in passages]
 
 
 @pytest.fixture
 def reranker(monkeypatch: pytest.MonkeyPatch) -> FakeReranker:
     fake = FakeReranker()
-    monkeypatch.setattr(retriever, "get_reranker", lambda: fake)
-    # The question always points in direction 0.
-    monkeypatch.setattr(embeddings, "embed_question", lambda question: direction(0))
+    monkeypatch.setattr(retriever, "score_passages", fake.score_passages)
+
+    async def embed_question(question: str) -> list[float]:
+        return direction(0)  # the question always points in direction 0
+
+    monkeypatch.setattr(embeddings, "embed_question", embed_question)
     return fake
 
 
@@ -219,13 +225,13 @@ async def test_reranker_decides_the_final_order_and_keeps_six(
 ):
     user_id, chat_id = await make_chat(client, auth_headers)
     await add_document(db_session, user_id, chat_id, [(f"Passage {n}", n) for n in range(10)])
-    reranker.scores = {"Passage 9": 5.0, "Passage 7": 4.0}
+    reranker.scores = {"Passage 9": 99.0, "Passage 7": 98.0}
 
     results = await retriever.find_relevant_chunks(db_session, chat_id, "anything")
 
     assert len(results) == 6
     assert [chunk["content"] for chunk in results[:2]] == ["Passage 9", "Passage 7"]
-    assert len(reranker.pairs) == 10  # every candidate was scored
+    assert len(reranker.passages) == 10  # every candidate was scored
 
 
 async def test_best_three_passages_are_always_kept_and_more_only_with_a_good_score(
@@ -234,24 +240,79 @@ async def test_best_three_passages_are_always_kept_and_more_only_with_a_good_sco
     user_id, chat_id = await make_chat(client, auth_headers)
     names = ["First", "Second", "Third", "Fourth", "Fifth"]
     await add_document(db_session, user_id, chat_id, [(name, n) for n, name in enumerate(names)])
-    # Raw scores → 0-100: 3.0 → 95, -5.0 → 0.7 (above the default minimum of 0.3), -6.0 → 0.2.
-    reranker.scores = {"First": 3.0, "Second": 2.0, "Third": 1.0, "Fourth": -5.0, "Fifth": -6.0}
+    # The default minimum is 1.
+    reranker.scores = {"First": 95, "Second": 90, "Third": 80, "Fourth": 1.5, "Fifth": 0.5}
 
     results = await retriever.find_relevant_chunks(db_session, chat_id, "anything")
 
     assert [chunk["content"] for chunk in results] == ["First", "Second", "Third", "Fourth"]
 
     # A right passage can score very low (other words, typos), so the best three always stay.
-    reranker.scores = {"First": -6.0, "Second": -7.0, "Third": -8.0, "Fourth": -9.0, "Fifth": -10.0}
+    reranker.scores = {"First": 0.5, "Second": 0.4, "Third": 0.3, "Fourth": 0.2, "Fifth": 0.1}
     results = await retriever.find_relevant_chunks(db_session, chat_id, "anything")
     assert [chunk["content"] for chunk in results] == ["First", "Second", "Third"]
 
 
-def test_relevance_scale_is_0_to_100():
-    assert retriever.to_relevance(0) == 50
-    assert round(retriever.to_relevance(2), 1) == 88.1
-    assert round(retriever.to_relevance(-2), 1) == 11.9
-    assert 0 < retriever.to_relevance(-12) < 0.01 and 99.99 < retriever.to_relevance(12) < 100
+def fake_cloudflare(monkeypatch: pytest.MonkeyPatch, *replies: httpx.Response) -> list[dict]:
+    """Cloudflare answers with `replies`, one per request; returns the request bodies it got."""
+    bodies: list[dict] = []
+    waiting = iter(replies)
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return next(waiting)
+
+    http_client = httpx.AsyncClient(base_url="https://cloudflare.test", transport=httpx.MockTransport(reply))
+    monkeypatch.setattr(embeddings, "get_cloudflare_client", lambda: http_client)
+
+    async def no_wait(seconds: float) -> None:
+        pass
+
+    monkeypatch.setattr(embeddings.asyncio, "sleep", no_wait)
+    return bodies
+
+
+async def test_documents_are_embedded_in_batches_of_100(monkeypatch: pytest.MonkeyPatch):
+    bodies = fake_cloudflare(
+        monkeypatch,
+        httpx.Response(200, json={"result": {"data": [[float(n)] for n in range(100)]}}),
+        httpx.Response(200, json={"result": {"data": [[100.0]]}}),
+    )
+
+    vectors = await embeddings.embed_documents([f"text {n}" for n in range(101)])
+
+    assert vectors == [[float(n)] for n in range(101)]
+    assert [len(body["text"]) for body in bodies] == [100, 1]
+    assert bodies[0]["pooling"] == "cls"
+
+
+async def test_reranker_scores_keep_the_order_of_the_passages(monkeypatch: pytest.MonkeyPatch):
+    reply = {"result": {"response": [{"id": 1, "score": 0.9}, {"id": 0, "score": 0.25}]}}
+    fake_cloudflare(monkeypatch, httpx.Response(200, json=reply))
+
+    assert await retriever.score_passages("question", ["first", "second"]) == [25, 90]
+
+
+async def test_cloudflare_is_tried_again_when_busy_but_not_over_the_daily_limit(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    busy = httpx.Response(429, json={"errors": [{"code": 3040, "message": "Capacity temporarily exceeded"}]})
+    used_up = httpx.Response(429, json={"errors": [{"code": 3036, "message": "daily free allocation"}]})
+
+    bodies = fake_cloudflare(monkeypatch, busy, httpx.Response(200, json={"result": {"data": [[1.0]]}}))
+    assert await embeddings.embed_documents(["text"]) == [[1.0]]
+    assert len(bodies) == 2
+
+    bodies = fake_cloudflare(monkeypatch, used_up)
+    with pytest.raises(AppError) as error:
+        await embeddings.embed_documents(["text"])
+    assert error.value.status_code == 429
+    assert len(bodies) == 1
+
+    fake_cloudflare(monkeypatch, busy, busy)
+    with pytest.raises(AppError) as error:
+        await embeddings.embed_documents(["text"])
+    assert error.value.status_code == 502
 
 
 async def test_search_in_chat_without_chunks_returns_nothing(
@@ -260,7 +321,7 @@ async def test_search_in_chat_without_chunks_returns_nothing(
     _, chat_id = await make_chat(client, auth_headers)
 
     assert await retriever.find_relevant_chunks(db_session, chat_id, "anything") == []
-    assert reranker.pairs == []
+    assert reranker.passages == []
 
 
 # ---------- web search ----------

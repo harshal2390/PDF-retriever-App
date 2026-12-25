@@ -166,7 +166,7 @@ Format: problem, options, chosen, why, tradeoff, revisit if. Newest at the botto
 - **UI:** delete confirmations use shadcn `alert-dialog`. The chat list is `features/chats/ChatList.tsx` (used by `AppLayout`); the upload button lives inside `DocumentsPanel.tsx`.
 - Tradeoff I accept: Qwen on CPU embeds ~1.4 s per chunk on this laptop, so a 20-page PDF takes about 1.5 minutes to become ready (the app stays usable meanwhile).
 
-## D-022: Embeddings — bge-base-en-v1.5; 200-page limit (2026-12-19)
+## D-022: Embeddings — bge-base-en-v1.5; 200-page limit (2026-12-19) — the model now runs on Cloudflare, D-035
 
 - Problem: Qwen3-Embedding-0.6B took ~1.4 s per chunk on our CPU, so a 200-page PDF (~400 chunks) would need ~11 minutes of embedding.
 - Measured on our CPU (32 chunks; sanity check = 8 questions over 12 passages):
@@ -184,7 +184,7 @@ Format: problem, options, chosen, why, tradeoff, revisit if. Newest at the botto
 - Kept Docling for PDFs (Harshal's choice) over a fast text reader (pypdfium2, ~1 min for 200 pages): headings and tables in citations matter more than speed. Measured Docling at ~1.5–1.8 s per page on CPU (threads and the lighter egret layout model barely helped), so a 200-page PDF takes ~6 minutes to be ready, in the background.
 - Tradeoff I accept: English-first retrieval (other languages work worse). Revisit if users need other languages → multilingual model (e.g. EmbeddingGemma or back to Qwen3) + multilingual reranker.
 
-## D-023: GPU on the development laptop, CPU on the server (2026-12-20)
+## D-023: GPU on the development laptop, CPU on the server (2026-12-20) — replaced by D-035
 
 - Problem: indexing a 53-page PDF took ~3 minutes on the laptop CPU. Docling is ~92% of that time; embeddings ~7%.
 - Measured on the 53-page lecture PDF (Docling's own stage timings; GTX 1650, 4 GB):
@@ -217,7 +217,7 @@ Format: problem, options, chosen, why, tradeoff, revisit if. Newest at the botto
 - **Libraries added** (Harshal approved): `langchain-groq`, `ddgs` (backend); `react-markdown`, shadcn `command` (adds `cmdk`) (frontend). No `remark-gfm`, so Markdown tables in answers show as plain text.
 - The streaming and Stop parts, and "no remark-gfm", are replaced by D-025.
 
-## D-025: Whole answers, MiniLM reranker, Markdown tables (2026-12-20)
+## D-025: Whole answers, MiniLM reranker, Markdown tables (2026-12-20) — reranker replaced by D-035
 
 - **No streaming: the backend returns the whole answer as JSON** (replaces the streaming and Stop parts of D-024). Harshal wants simple code on both sides.
   - `POST /api/chats/{id}/messages` → `201 {question, answer, chat_title}`. The question and the answer are saved together after Groq has answered, so a failure saves nothing and the user just asks again. No Stop button.
@@ -346,7 +346,7 @@ Format: problem, options, chosen, why, tradeoff, revisit if. Newest at the botto
 
   On 33 other real PDFs (notes, slides, cheat sheets) only watermarks, page headers and logos were missing. Word was tried on one real file (a résumé template) and on files made for the tests. 20-300 ms of CPU per page on the laptop, so an estimated 0.2-3 s on Render. Worst cases: a page with 50,000 drawn lines 306 MB; 5,000 pages refused in 1.3 s.
 - Rejected readers: pymupdf4llm (its fast mode silently lost text: 26-93% kept on three files; its layout mode needs 313 MB; AGPL licence), docling-slim (its PDF reader still needs PyTorch).
-- **Task 2 (next):** the same `bge-base-en-v1.5` on Cloudflare, with `pooling: "cls"` so documents already indexed should keep working (to be checked first), and `bge-reranker-base`, the reranker it hosts. Tested with local copies: 31 of 32 right passages kept and 3 of 7 unanswerable questions still get passages, the same as today, with a cutoff of 3 instead of 10; to be measured again on Cloudflare's real scores.
+- **Task 2 (done, see D-035):** the same `bge-base-en-v1.5` on Cloudflare, with `pooling: "cls"` so documents already indexed should keep working (to be checked first), and `bge-reranker-base`, the reranker it hosts. Tested with local copies: 31 of 32 right passages kept and 3 of 7 unanswerable questions still get passages, the same as today, with a cutoff of 3 instead of 10; to be measured again on Cloudflare's real scores.
 - Tradeoff I accept: unusual layouts are read less well (formulas on several lines, tables without drawn lines, sideways tables, headings that are neither larger nor bold). From task 2 on, the full text of every document goes to Cloudflare (today only the best passages go to Groq), and Render sleeps after 15 minutes without visitors (~1 minute to wake up).
 - The demo chat is called "Placement notes" again, in the seed, the eval script and the local database.
 - Revisit if: users upload many files the reader handles badly → a parsing API, or Docling on a bigger server.
@@ -355,7 +355,7 @@ Format: problem, options, chosen, why, tradeoff, revisit if. Newest at the botto
 
 - Problem: a harder eval showed the app saying "I don't have this information" although search had found the passage. The reranker's order is good, its scores are not: "Bluepeak me mera selection hua kya?" had the right passage first with 0.17 out of 100, and D-028 dropped everything below 10. The cutoff was chosen from only 3 questions. It caused 13 of 18 wrong answers.
 - Options, measured on the 40 questions with an answer in the notes and no earlier messages: A) best 3 always, 4th to 6th from a score of 0.3: 38/40 get every needed passage, 4.1 passages on average / B) always 6: 38/40, 6.0 passages / C) the cutoff of 10: 30/40, 2.0 passages.
-- Chosen (Harshal): **A**. `ALWAYS_KEPT = 3` in `rag/retriever.py`, `RERANKER_MIN_SCORE` default 0.3 (measure again when the reranker changes, D-033 task 2).
+- Chosen (Harshal): **A**. `ALWAYS_KEPT = 3` in `rag/retriever.py`, `RERANKER_MIN_SCORE` default 0.3 (now 1, measured again for the new reranker, D-035).
 - Eval: 48 hard questions (22 known, 26 new: two passages, typos, Hinglish, false assumptions, adding up, follow-ups). Answers by gpt-oss-120b on Groq, judged by Claude Haiku 5.5 through Claude Code, so judging uses no Groq requests. One run each:
 
   | | cutoff 10 | best 3 always |
@@ -368,3 +368,25 @@ Format: problem, options, chosen, why, tradeoff, revisit if. Newest at the botto
   The 4 unrelated questions ("capital of France") still get "not in the documents", also with 3 unrelated passages in the prompt.
 - Still wrong: the model adds things the passages don't say or cites the wrong passage; it accepts a false assumption ("when did Zentrix reject me?"); follow-up questions are searched without the earlier messages; heavy typos and one table-like recap are missed by the search.
 - Tradeoff I accept: an unrelated question now also shows "3 sources", and each question costs more Groq tokens (about 4 passages instead of 2).
+
+## D-035: Embeddings and reranker on Cloudflare Workers AI (2026-12-25)
+
+- Problem: task 2 of D-033. PyTorch and the two local models need far more memory than Render's free 512 MB.
+- Chosen (Harshal, with D-033): Cloudflare Workers AI runs both models. Free: 10,000 neurons (its unit of AI work) a day, no card; over that, requests fail instead of costing money.
+- **Embeddings: the same `bge-base-en-v1.5`, with `pooling: "cls"`.** The vectors match the local model's (similarity 1.00000 on 145 passages and 48 questions), so nothing had to be indexed again.
+- **Reranker: `bge-reranker-base`**, the one Cloudflare hosts (replaces MiniLM, D-025). Its scores are already 0-1; we show 0-100.
+- **`RERANKER_MIN_SCORE` 0.3 → 1**, for the 4th to 6th passage. On the 40 hard questions with an answer (D-034), "every needed passage sent" / passages sent on average: from 10: 39, 3.5; from 3: 39, 4.0; **from 1: 40, 4.5**; from 0.3: 40, 4.9. MiniLM at 0.3: 38, 4.1.
+- Errors: a busy or unreachable Cloudflare gets one more try after a second, then 502. The daily limit gives 429 "Today's free AI limit is used up"; a document being indexed at that moment becomes `failed` with that message.
+- Texts over the model's 512 tokens are cut by Cloudflare, not refused.
+- Measured with the real app on the laptop (Windows):
+
+  | | before | now |
+  |---|---|---|
+  | installed Python packages | 3,753 MB | 150 MB |
+  | memory after the start / peak, also indexing a 200-page PDF (726 chunks) | not measured with this reader | 125 MB / 254 MB |
+  | notes: right passage sent / MRR (`eval_rag.py`) | 17/17, 1.00 | 17/17, 0.93 |
+  | journal: right passage sent / MRR | 15/15, 0.93 | 15/15, 0.96 |
+
+  One question: ~0.12 s for its embedding, ~0.45 s (at most 0.94 s) for reranking.
+- Tradeoff I accept: the full text of every document now goes to Cloudflare; without internet, search doesn't work; the free daily limit is shared by all users. The answers were not judged again with the new reranker: that is part of the quality work after the deployment.
+- Revisit if: the daily limit is reached often, or Cloudflare removes one of the models (another embedding model means indexing every document again).

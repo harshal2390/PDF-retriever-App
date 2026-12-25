@@ -1,5 +1,5 @@
 """Hybrid search: finds the passages of one chat's documents that best answer a question
-(D-010, D-024, D-025, D-028, D-034).
+(D-010, D-024, D-025, D-028, D-034, D-035).
 
     question ─→ vector search: top 20 chunks by meaning (pgvector, cosine)  ─┐
              └→ keyword search: top 20 chunks by words (BM25)              ─┴→ RRF merge
@@ -20,15 +20,11 @@ sent, and the score only decides about the 4th to 6th. For a question the docume
 answer, these 3 are unrelated, and the prompt tells the model to say that the answer is missing.
 """
 
-import asyncio
 import logging
-import math
 import time
 import uuid
-from functools import cache
 
 from pgvector.sqlalchemy import Vector
-from sentence_transformers import CrossEncoder
 from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -38,6 +34,7 @@ from app.rag import embeddings
 
 logger = logging.getLogger("documind")
 
+RERANKER_MODEL = "@cf/baai/bge-reranker-base"  # on Cloudflare Workers AI (D-035)
 CANDIDATES_PER_SEARCH = 20
 TOP_K = 6
 ALWAYS_KEPT = 3  # sent whatever their score (D-034)
@@ -121,18 +118,16 @@ HYBRID_SEARCH_SQL = text(
 ).bindparams(bindparam("embedding", type_=Vector(EMBEDDING_DIMENSIONS)))
 
 
-@cache
-def get_reranker() -> CrossEncoder:
-    """Loaded once (at startup, see main.py). The first call downloads the model (~90 MB).
-    Like the embeddings, it runs on the GPU when there is one, otherwise the CPU (D-023)."""
-    return CrossEncoder(get_settings().reranker_model)
-
-
-def to_relevance(raw_score: float) -> float:
-    """The reranker's raw score (any number: high = relevant, very negative = unrelated) as
-    0-100, using the sigmoid curve: 0 → 50, +2 → 88, -2 → 12. Easier to read and to set a
-    cutoff on. Not a calibrated "percent sure": the model was trained to rank, not to measure."""
-    return 100 / (1 + math.exp(-raw_score))
+async def score_passages(question: str, passages: list[str]) -> list[float]:
+    """How well each passage answers the question, 0-100, in the order of `passages`. Not a
+    calibrated "percent sure": the model was trained to rank, not to measure."""
+    result = await embeddings.run_model(
+        RERANKER_MODEL, {"query": question, "contexts": [{"text": passage} for passage in passages]}
+    )
+    scores = [0.0] * len(passages)
+    for item in result["response"]:  # best first; `id` is the passage's position
+        scores[item["id"]] = 100 * item["score"]
+    return scores
 
 
 async def find_relevant_chunks(db: AsyncSession, chat_id: uuid.UUID, question: str) -> list[dict]:
@@ -141,8 +136,7 @@ async def find_relevant_chunks(db: AsyncSession, chat_id: uuid.UUID, question: s
     and keyword_rank, used only by the eval script). Empty only if the chat has
     no searchable text."""
     started = time.perf_counter()
-    # The models are CPU/GPU-heavy, so they run in a thread and the server keeps serving others.
-    query_vector = await asyncio.to_thread(embeddings.embed_question, question)
+    query_vector = await embeddings.embed_question(question)
 
     # The HNSW index finds nearest chunks across ALL chats, and the chat filter is applied
     # after. Iterative scan makes pgvector keep searching until 20 chunks of this chat are
@@ -157,14 +151,16 @@ async def find_relevant_chunks(db: AsyncSession, chat_id: uuid.UUID, question: s
         return []
 
     # The heading is scored with the text: "Limitations" in the heading is strong evidence.
-    pairs = [
-        (question, f"{chunk['heading']}\n{chunk['content']}" if chunk["heading"] else chunk["content"])
-        for chunk in candidates
-    ]
-    raw_scores = await asyncio.to_thread(get_reranker().predict, pairs, batch_size=16)
+    scores = await score_passages(
+        question,
+        [
+            f"{chunk['heading']}\n{chunk['content']}" if chunk["heading"] else chunk["content"]
+            for chunk in candidates
+        ],
+    )
     min_score = get_settings().reranker_min_score
     ranked = sorted(
-        ((to_relevance(float(score)), chunk) for score, chunk in zip(raw_scores, candidates, strict=True)),
+        zip(scores, candidates, strict=True),
         key=lambda pair: pair[0],
         reverse=True,
     )

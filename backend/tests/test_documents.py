@@ -2,7 +2,7 @@
 
 The browser's upload to Supabase is played by putting bytes into `fake_storage.files`.
 Indexing tests run the real file reader on a small Markdown file, with a fake
-embedding model (the real one is slow and not what these tests check).
+embedding model (the real one runs on Cloudflare).
 """
 
 import uuid
@@ -266,7 +266,7 @@ def fake_embeddings(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Replaces the embedding model; returns the texts it was asked to embed."""
     seen: list[str] = []
 
-    def embed(texts: list[str]) -> list[list[float]]:
+    async def embed(texts: list[str]) -> list[list[float]]:
         seen.extend(texts)
         return [[0.1] * EMBEDDING_DIMENSIONS for _ in texts]
 

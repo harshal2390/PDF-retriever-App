@@ -1,6 +1,6 @@
 # DocuMind AI — Product Spec
 
-> Version 1.5 (2026-12-24: light file reader instead of Docling, D-033). Version 1.4 (2026-12-22: reranker cutoff, BM25 keyword ranking, Tavily web search, phone menu, D-028, D-029). Version 1.3 (2026-12-20: activity dashboard, resizable sidebar, one-click theme, search-only quick search, D-026). Version 1.2 (2026-12-20: whole answers instead of streaming, MiniLM reranker, Markdown tables, D-025). Version 1.1 (2026-12-20: Slice 3 details, D-024). Version 1.0: 2026-12-18. Decisions behind this spec are in `docs/decisions.md` (D-numbers). Step-by-step flows are in `docs/flow.md`.
+> Version 1.6 (2026-12-25: the best 3 passages are always sent, D-034; embeddings and reranker on Cloudflare, D-035). Version 1.5 (2026-12-24: light file reader instead of Docling, D-033). Version 1.4 (2026-12-22: reranker cutoff, BM25 keyword ranking, Tavily web search, phone menu, D-028, D-029). Version 1.3 (2026-12-20: activity dashboard, resizable sidebar, one-click theme, search-only quick search, D-026). Version 1.2 (2026-12-20: whole answers instead of streaming, MiniLM reranker, Markdown tables, D-025). Version 1.1 (2026-12-20: Slice 3 details, D-024). Version 1.0: 2026-12-18. Decisions behind this spec are in `docs/decisions.md` (D-numbers). Step-by-step flows are in `docs/flow.md`.
 
 ## 1. What it is
 
@@ -79,7 +79,7 @@ Core idea: **upload → index → ask → answer with verifiable citations.**
 1. Download the file from Supabase Storage. Check it is really the claimed type (first bytes: `%PDF`, DOCX zip header; MD/TXT must decode as UTF-8) and within the size limit.
 2. Read it with `documents/reader.py` (pdfplumber for PDF, python-docx for Word; no OCR) into headings, paragraphs and table rows (D-033).
 3. Cut that into chunks of at most ~400 tokens. A chunk never mixes two sections, and keeps its page number (PDF) and its heading: the nearest one for PDFs, the full path ("Installation > Windows") for Word and Markdown.
-4. Embed all chunks with **bge-base-en-v1.5** (768 numbers each), in batches (D-022).
+4. Embed all chunks with **bge-base-en-v1.5** (768 numbers each, D-022) on Cloudflare Workers AI, 100 texts per request (D-035).
 5. In one transaction: insert the chunks, set `status = ready`, `page_count`, `chunk_count`.
 6. On any error: `status = failed` + a readable `error_message`.
 
@@ -88,7 +88,7 @@ Core idea: **upload → index → ask → answer with verifiable citations.**
 1. Check: chat is mine (404), model allowed (422), something to search (400).
 2. Embed the question (with bge's query instruction).
 3. **Hybrid search** inside this chat's ready documents: top 20 by vector similarity (pgvector, cosine) + top 20 by keywords (`english` config: stopwords dropped, words stemmed, a chunk matches if it has **any** of the question's words, D-024; ranked with **BM25** written in SQL, D-028), merged with **Reciprocal Rank Fusion**.
-4. **Rerank** the merged candidates (up to 40) with a cross-encoder (`cross-encoder/ms-marco-MiniLM-L6-v2`, D-025), scores shown 0-100; always keep the best **3**, and the 4th to 6th only from a score of **0.3** (D-034). When the documents don't answer the question, these passages are unrelated and the model says the documents don't contain the answer.
+4. **Rerank** the merged candidates (up to 40) with a cross-encoder (`bge-reranker-base` on Cloudflare Workers AI, D-035), scores shown 0-100; always keep the best **3**, and the 4th to 6th only from a score of **1** (D-034, D-035). When the documents don't answer the question, these passages are unrelated and the model says the documents don't contain the answer.
 5. If web search is on: add 3 web results (Tavily search API, D-029; without a key or on failure, documents only). The web search runs at the same time as steps 2-4.
 6. Build the prompt: system rules + numbered sources + last 6 messages + question.
 7. Ask Groq for the whole answer.
@@ -97,7 +97,7 @@ Core idea: **upload → index → ask → answer with verifiable citations.**
 
 Each message's `sources` is a list of `{index, type: "document", document_id, filename, file_type, page_number, heading, content}` or `{index, type: "web", title, url, content}`.
 
-**Speed target:** the whole answer in a few seconds (measured 4.3 s on the laptop GPU, with the title). The models load once at startup; the reranker is small (D-025). Measured on the server CPU in Slice 4.
+**Speed target:** the whole answer in a few seconds (measured on the laptop on 2026-12-25: 3.0 s with the title, 1.1 s without). The search part takes about 0.6 s, most of it the reranker on Cloudflare. To measure again on Render.
 
 ## 6. Database (PostgreSQL + pgvector, D-003)
 
@@ -197,8 +197,8 @@ Every error body: `{"detail": "Readable message"}`; validation errors add `"fiel
 | 413 | File too large |
 | 415 | File type not supported, or the content doesn't match the type |
 | 422 | Request body invalid (field errors) |
-| 429 | The AI provider's rate limit was hit ("The AI service is busy, try again in a minute") |
-| 502 | Groq or Supabase failed |
+| 429 | The AI provider's rate limit was hit ("The AI service is busy, try again in a minute"), or Cloudflare's free daily limit ("Today's free AI limit is used up. Please try again tomorrow.") |
+| 502 | Groq, Cloudflare or Supabase failed |
 | 500 | Unexpected error: generic message to the user, details only in the server log |
 
 
@@ -230,10 +230,10 @@ Every error body: `{"detail": "Readable message"}`; validation errors add `"fiel
 
 ## 11. Tech stack
 
-- **Backend:** Python 3.12, uv, FastAPI (async), SQLAlchemy 2.0 async + asyncpg, Alembic, pydantic-settings, PyJWT, pwdlib (Argon2), Supabase Python client (storage), pdfplumber + python-docx (reading files, D-033), LangChain (Groq chat model, prompts), sentence-transformers (embeddings + reranker, D-021) on PyTorch: CUDA build on Windows, CPU build on Linux, device picked at runtime (D-023), tavily-python (web search, D-029). Tests: pytest + httpx; lint/format: ruff.
+- **Backend:** Python 3.12, uv, FastAPI (async), SQLAlchemy 2.0 async + asyncpg, Alembic, pydantic-settings, PyJWT, pwdlib (Argon2), Supabase Python client (storage), pdfplumber + python-docx (reading files, D-033), LangChain (Groq chat model, prompts), httpx (embeddings + reranker on Cloudflare Workers AI, D-035), tavily-python (web search, D-029). Tests: pytest + httpx; lint/format: ruff.
 - **Frontend:** React 19 + TypeScript + Vite, react-router, Redux Toolkit + RTK Query, Tailwind CSS 4 + shadcn/ui, react-hook-form, sonner, react-markdown + remark-gfm (tables), axios (one instance; RTK Query uses it through `axiosBaseQuery`; asking a question is an RTK Query mutation with a 120 s timeout).
-- **Services:** PostgreSQL 18 + pgvector, Supabase Storage, Groq API.
-- **Hosting:** frontend on Vercel; backend on Render's free plan, once its models run on Cloudflare (D-033); database on Supabase Postgres (D-030). Set up in Slice 4.
+- **Services:** PostgreSQL 18 + pgvector, Supabase Storage, Groq API, Cloudflare Workers AI, Tavily.
+- **Hosting:** frontend on Vercel; backend on Render's free plan (D-033); database on Supabase Postgres (D-030). Set up in Slice 4.
 
 ## 12. Backend structure (D-005)
 
@@ -242,7 +242,7 @@ backend/
   pyproject.toml  uv.lock  .env.example  alembic.ini
   alembic/                 # migrations
   app/
-    main.py                # create app: CORS, error handlers, routers, load models at startup
+    main.py                # create app: CORS, error handlers, routers
     core/
       config.py            # Settings from .env
       database.py          # async engine, session, Base, get_db
@@ -253,7 +253,7 @@ backend/
     documents/             # models.py (Document, DocumentChunk), schemas.py, service.py, router.py, ingest.py
     dashboard/             # schemas.py, service.py, router.py
     rag/
-      embeddings.py        # embedding model (bge-base-en-v1.5)
+      embeddings.py        # calls Cloudflare; embeddings (bge-base-en-v1.5)
       retriever.py         # hybrid search (SQL + RRF) + rerank
       generator.py         # Groq via LangChain: prompt, answer, title
       web_search.py

@@ -1,7 +1,7 @@
 """Measures how well DocuMind finds and answers, on a fixed set of questions (D-031, D-032).
 
 Run from backend/ after scripts/seed.py has filled the demo chat:
-    uv run python scripts/eval_rag.py                search only: free, no AI calls, ~1 min
+    uv run python scripts/eval_rag.py                search only: free, no Groq calls, ~1 min
     uv run python scripts/eval_rag.py --answers      also answers every question and lets an AI
                                                      judge check the answer (2 Groq calls each)
     add --set=notes or --set=journal                 only the questions of that set
@@ -89,7 +89,7 @@ async def evaluate_search(chat_id, questions: list[dict]) -> list[dict]:
         for item in questions:
             question = item["question"]
             # The same query the app runs, read directly to see each search's own ranking.
-            query_vector = await asyncio.to_thread(embeddings.embed_question, question)
+            query_vector = await embeddings.embed_question(question)
             await db.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
             rows = await db.execute(
                 retriever.HYBRID_SEARCH_SQL,
