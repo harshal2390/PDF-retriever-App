@@ -31,7 +31,7 @@ Browser                       API                                Supabase Storag
 The browser's PUT uses plain axios, not the app's `api` instance, so our JWT is never sent to Supabase. `complete` downloads the file once and hands its bytes to the background task.
 
 Background task (`documents/ingest.py`, one document at a time, in a worker thread):
-1. Docling (OCR off) → HybridChunker (≤ 400 tokens of the embedding model, never across a section, no overlap) → chunks with page / heading path.
+1. `documents/reader.py` (no OCR): headings, paragraphs and table rows → chunks (≤ ~400 tokens, never across a section, no overlap) with page / heading.
 2. Embed "heading path + text" with bge-base-en-v1.5; store the plain text for display and keyword search.
 3. One transaction: insert the chunks, set `ready`, `page_count`, `chunk_count`.
 4. Error → `failed` + a readable `error_message` (too many pages, damaged file, no text found). Server restart → stuck `processing` rows become `failed` at startup.
@@ -44,7 +44,7 @@ Wrong cases: too big → 413; wrong extension → 415; real content doesn't matc
 
 1. `QuestionBox` → `askQuestion` (RTK Query mutation) → `POST /api/chats/{id}/messages` `{question, model, web_search}`. The page shows the question at once with "Thinking…".
 2. Backend checks (`chats/service.py` `ask_question`): chat is mine (404), model is allowed (422), there is something to search (400).
-3. Embed the question → hybrid search (vector top 20 + keyword top 20 with the `english` config, any word → RRF) → MiniLM rerank → best 6 (`rag/retriever.py` `find_relevant_chunks`). Web on → + 3 web results, searched at the same time (at most 6 s, `rag/web_search.py` `search_web`).
+3. Embed the question → hybrid search (vector top 20 + keyword top 20 with the `english` config, any word → RRF) → MiniLM rerank → the best 3, up to 6 if they score at least 0.3 (`rag/retriever.py` `find_relevant_chunks`). Web on → + 3 web results, searched at the same time (at most 6 s, `rag/web_search.py` `search_web`).
 4. Number the sources: documents first, then web.
 5. Prompt = system rules + sources + last 6 messages + question → Groq returns the whole answer (`rag/generator.py` `generate_answer`).
 6. Chat still called "New chat" → `generate_chat_title` (a failed title is only logged).

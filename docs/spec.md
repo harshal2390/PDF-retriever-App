@@ -1,6 +1,6 @@
 # DocuMind AI — Product Spec
 
-> Version 1.4 (2026-12-22: reranker cutoff, BM25 keyword ranking, Tavily web search, phone menu, D-028, D-029). Version 1.3 (2026-12-20: activity dashboard, resizable sidebar, one-click theme, search-only quick search, D-026). Version 1.2 (2026-12-20: whole answers instead of streaming, MiniLM reranker, Markdown tables, D-025). Version 1.1 (2026-12-20: Slice 3 details, D-024). Version 1.0: 2026-12-18. Decisions behind this spec are in `docs/decisions.md` (D-numbers). Step-by-step flows are in `docs/flow.md`.
+> Version 1.5 (2026-12-24: light file reader instead of Docling, D-033). Version 1.4 (2026-12-22: reranker cutoff, BM25 keyword ranking, Tavily web search, phone menu, D-028, D-029). Version 1.3 (2026-12-20: activity dashboard, resizable sidebar, one-click theme, search-only quick search, D-026). Version 1.2 (2026-12-20: whole answers instead of streaming, MiniLM reranker, Markdown tables, D-025). Version 1.1 (2026-12-20: Slice 3 details, D-024). Version 1.0: 2026-12-18. Decisions behind this spec are in `docs/decisions.md` (D-numbers). Step-by-step flows are in `docs/flow.md`.
 
 ## 1. What it is
 
@@ -77,8 +77,8 @@ Core idea: **upload → index → ask → answer with verifiable citations.**
 ### 5.1 Indexing (after upload, in the background, D-007)
 
 1. Download the file from Supabase Storage. Check it is really the claimed type (first bytes: `%PDF`, DOCX zip header; MD/TXT must decode as UTF-8) and within the size limit.
-2. Parse with **Docling** (OCR off) into a structured document (D-008).
-3. Split with Docling's **HybridChunker**: chunks follow headings and paragraphs and stay under the embedding model's token limit. Each chunk keeps its page number (PDF) and heading path ("Installation > Windows").
+2. Read it with `documents/reader.py` (pdfplumber for PDF, python-docx for Word; no OCR) into headings, paragraphs and table rows (D-033).
+3. Cut that into chunks of at most ~400 tokens. A chunk never mixes two sections, and keeps its page number (PDF) and its heading: the nearest one for PDFs, the full path ("Installation > Windows") for Word and Markdown.
 4. Embed all chunks with **bge-base-en-v1.5** (768 numbers each), in batches (D-022).
 5. In one transaction: insert the chunks, set `status = ready`, `page_count`, `chunk_count`.
 6. On any error: `status = failed` + a readable `error_message`.
@@ -88,7 +88,7 @@ Core idea: **upload → index → ask → answer with verifiable citations.**
 1. Check: chat is mine (404), model allowed (422), something to search (400).
 2. Embed the question (with bge's query instruction).
 3. **Hybrid search** inside this chat's ready documents: top 20 by vector similarity (pgvector, cosine) + top 20 by keywords (`english` config: stopwords dropped, words stemmed, a chunk matches if it has **any** of the question's words, D-024; ranked with **BM25** written in SQL, D-028), merged with **Reciprocal Rank Fusion**.
-4. **Rerank** the merged candidates (up to 40) with a cross-encoder (`cross-encoder/ms-marco-MiniLM-L6-v2`, D-025), scores shown 0-100; drop passages below **10** and keep at most the best **6** (D-028). If none pass, the model gets no document passages and says the documents don't contain the answer.
+4. **Rerank** the merged candidates (up to 40) with a cross-encoder (`cross-encoder/ms-marco-MiniLM-L6-v2`, D-025), scores shown 0-100; always keep the best **3**, and the 4th to 6th only from a score of **0.3** (D-034). When the documents don't answer the question, these passages are unrelated and the model says the documents don't contain the answer.
 5. If web search is on: add 3 web results (Tavily search API, D-029; without a key or on failure, documents only). The web search runs at the same time as steps 2-4.
 6. Build the prompt: system rules + numbered sources + last 6 messages + question.
 7. Ask Groq for the whole answer.
@@ -230,10 +230,10 @@ Every error body: `{"detail": "Readable message"}`; validation errors add `"fiel
 
 ## 11. Tech stack
 
-- **Backend:** Python 3.12, uv, FastAPI (async), SQLAlchemy 2.0 async + asyncpg, Alembic, pydantic-settings, PyJWT, pwdlib (Argon2), Supabase Python client (storage), Docling, LangChain (Groq chat model, prompts), sentence-transformers (embeddings + reranker, D-021) on PyTorch: CUDA build on Windows, CPU build on Linux, device picked at runtime (D-023), tavily-python (web search, D-029). Tests: pytest + httpx; lint/format: ruff.
+- **Backend:** Python 3.12, uv, FastAPI (async), SQLAlchemy 2.0 async + asyncpg, Alembic, pydantic-settings, PyJWT, pwdlib (Argon2), Supabase Python client (storage), pdfplumber + python-docx (reading files, D-033), LangChain (Groq chat model, prompts), sentence-transformers (embeddings + reranker, D-021) on PyTorch: CUDA build on Windows, CPU build on Linux, device picked at runtime (D-023), tavily-python (web search, D-029). Tests: pytest + httpx; lint/format: ruff.
 - **Frontend:** React 19 + TypeScript + Vite, react-router, Redux Toolkit + RTK Query, Tailwind CSS 4 + shadcn/ui, react-hook-form, sonner, react-markdown + remark-gfm (tables), axios (one instance; RTK Query uses it through `axiosBaseQuery`; asking a question is an RTK Query mutation with a 120 s timeout).
 - **Services:** PostgreSQL 18 + pgvector, Supabase Storage, Groq API.
-- **Hosting:** frontend on Vercel; backend in Docker on an Oracle Cloud Always Free ARM VM behind Caddy (HTTPS), CPU only; database on Supabase Postgres (D-015, D-030). Set up in Slice 4.
+- **Hosting:** frontend on Vercel; backend on Render's free plan, once its models run on Cloudflare (D-033); database on Supabase Postgres (D-030). Set up in Slice 4.
 
 ## 12. Backend structure (D-005)
 

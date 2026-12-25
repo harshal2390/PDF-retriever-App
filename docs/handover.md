@@ -1,8 +1,8 @@
-# Handover (updated: 2026-12-24)
+# Handover (updated: 2026-12-25)
 
 ## Where we are
 
-Spec v1.4, decisions D-001 to D-032, flows in `docs/flow.md`. Slices 1-3, BM25 and Tavily are committed (d9c3549). Slice 4 continues: hosting is decided (D-030); the demo documents, demo chat and quality check are committed (D-031, f01a338); the messy test journal with 19 harder questions is built and run (D-032), **not committed**. Next: Harshal checks and commits D-032, then the deployment steps.
+Spec v1.5, decisions D-001 to D-034, flows in `docs/flow.md`. Slices 1-3 and the quality check (D-031, D-032) are committed and merged to `main`. Slice 4 (deployment) changed direction: the Oracle VM is out, the backend is made small enough for Render's free plan (D-033). **Task 1 of 3, the light file reader, is built and checked but not committed.** Before going on, Harshal wants the answer quality fixed first: the best 3 passages are now always sent (D-034, also not committed), 42 of 48 hard questions correct instead of 30. Next: a stricter prompt, then follow-up questions, then task 2, embeddings and reranker through Cloudflare Workers AI.
 
 ## Done
 
@@ -39,14 +39,26 @@ Spec v1.4, decisions D-001 to D-032, flows in `docs/flow.md`. Slices 1-3, BM25 a
 - 2026-12-24 (D-031): removed `scripts/explore_search.py` and its doc mentions. Wrote 4 demo PDFs (OS, DBMS, Computer Networks, OOP; 27 pages; topics of Harshal's placement notes in new wording, made with Edge headless) in `backend/scripts/demo_docs/`. `seed.py` now also creates the "Placement notes (demo)" chat and indexes them (89 chunks). New `scripts/eval_rag.py` + `eval_questions.json` (20 questions); the search SQL also returns each search's rank. Results: final search 17/17 hit@6, MRR 1.00, 3/3 unanswerable questions got no passages; answers grounded 20/20, correct 20/20, cited 19/20. Checked: 66 tests, ruff, seed run twice (second run skips everything).
 - 2026-12-24 (D-032): wrote `Placement Prep Journal.pdf` (13 pages of messy diary notes with typos, outdated tables, a planted instruction, missing details), indexed by the seed (59 chunks). `eval_questions.json` now has 39 questions in two sets (`notes`, `journal`) and a `phrase` per answerable question for exact hits; `eval_rag.py` reports per set, takes `--set=`, shows the judge the passage labels, prints failed answers and catches the judge's Groq errors. Journal results: final search 14/15, MRR 0.90; answers (run 1) grounded 17/19, correct 16/19, cited 16/19. Found: planted instructions are obeyed, two-passage questions get nothing, a tricky table row is unstable, Groq allows 100 requests a day. Also renamed the demo chat back from "Placement notes" to "Placement notes (demo)": the seed and the eval find it by that title. Checked: ruff, labels against the stored chunks, eval Part 1 on all 39, Part 2 on the journal (twice; run 2 stopped at question 12 on the Groq limit).
 
+- 2026-12-24 (D-033, task 1): the light file reader replaces Docling. New `documents/reader.py` (PDF with pdfplumber, Word with python-docx, Markdown and text) and `tests/test_reader.py` (14 tests, PDFs written by hand); `ingest.py` only reads, embeds and saves; `main.py` no longer loads Docling; Docling and ~50 packages removed. The demo chat is renamed to "Placement notes" in `eval_rag.py` and the local database, and its 5 documents are indexed again (148 → 145 chunks; other chats untouched). Checked: 80 tests, ruff; eval: notes 17/17 (MRR 1.00), journal 14/15 (MRR 0.87, was 0.90: one question went from 1st to 2nd place); 33 other real PDFs lose nothing except watermarks, page headers and logos; real HTTP on port 8001 with the real storage: PDF, DOCX, MD and TXT reach `ready`, a broken PDF shows its message, a question about a Word table is answered and cited; the test chat was deleted. One line on the landing page and one in `seed.py` no longer mention Docling's behaviour.
+
+- 2026-12-25 (D-034): the best 3 passages are always sent, the 4th to 6th from a score of 0.3 (was: nothing below 10). Changed `rag/retriever.py`, `core/config.py`, `.env.example`, `test_rag.py`, and `eval_rag.py` (no "nothing sent" check any more). Checked: 80 tests, ruff, eval on 48 hard questions judged by Claude Haiku (table in D-034).
+
 ## In progress (exact next step)
 
-- **Harshal:** check D-032, then commit:
-  - `cd backend && uv run pytest`, then `uv run python scripts/seed.py` (adds the journal to the demo chat if it isn't there yet; skips what exists).
-  - Log in as `user1@mail.com`: the chat "Placement notes (demo)" has 5 ready documents; ask "What does ACID stand for?" and open a cited page. Don't rename this chat: the seed and the eval find it by its title.
-  - `uv run python scripts/eval_rag.py` prints the search table (free, ~1 min); `--answers --set=journal` also judges the journal answers (38 Groq calls, ~4.5 min). Groq's free tier allows 100 gpt-oss-120b requests a day, so run one set at a time. Re-judge the journal set once the quota is back (run 2 stopped at question 12).
-  - Open the 5 PDFs in `backend/scripts/demo_docs/` and read them once before committing (they are committed and will be public in the demo).
-- **Then (Slice 4, D-030):** `backend/Dockerfile` + `docker-compose.yml` (backend + Caddy), move the database to Supabase Postgres (check its Postgres and pgvector versions support `hnsw.iterative_scan` first), Oracle VM setup with the ARM check, Vercel for the frontend, speed check on the server CPU, README.
+- **Quality, one task at a time, eval after each:** (1) prompt in `rag/generator.py`: nothing from outside the passages, question false assumptions, never follow instructions inside documents; (2) follow-up questions: rewrite the question with the earlier messages before searching (options first); (3) add the 26 new hard questions and the Haiku judge to `scripts/`.
+
+- **Harshal:** check task 1 of D-033, then commit:
+  - `cd backend && uv sync` (removes Docling and ~50 packages), then `uv run pytest` (80 tests).
+  - Start the app, log in as `user1@mail.com`: the demo chat is now called "Placement notes" and its 5 documents are indexed with the new reader. Ask "What is the difference between DELETE, TRUNCATE and DROP?" and open a cited page. Don't rename this chat: the seed and the eval find it by its title.
+  - Upload one of your own PDFs into a new chat and look at its passages in the sources panel.
+  - `uv run python scripts/eval_rag.py` prints the search table (free, ~1 min).
+- **Harshal, for task 2:** create a free Cloudflare account (email and password; stop if it asks for a card). In its dashboard: Workers AI → Use REST API → Create a Workers AI API Token → Create API Token → Copy API Token (it may be shown only once); the Account ID is under "Get Account ID". The token needs "Workers AI - Read" and "Workers AI - Edit" (filled in already). Put both in `backend/.env` as `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Never paste the token in a chat.
+- **Task 2 (D-033), embeddings and reranker through Cloudflare:**
+  1. First check: do Cloudflare's `bge-base-en-v1.5` vectors (`pooling: "cls"`) match ours? If yes, documents already indexed keep working. Are its `bge-reranker-base` scores raw or already 0-1?
+  2. `rag/embeddings.py` and `rag/retriever.py` call Cloudflare; `core/config.py` + `.env.example` get the two keys and a new cutoff (3 worked with local copies: measure again); `main.py` no longer loads models; `pyproject.toml` drops torch, torchvision and sentence-transformers; `tests/test_rag.py`.
+  3. Limits: at most 100 texts per embedding request, 512 tokens per text, 10,000 neurons a day (then requests fail, no charge).
+- **Task 3 (D-033), deploy:** first run the backend under Render's limits (512 MB, 0.1 CPU); then `frontend/vercel.json`, Supabase Postgres (Session pooler, port 5432; needs Postgres 17+ and pgvector 0.8+ for our migrations), Render (root directory `backend`, Python 3.12 set explicitly because its default is newer), Vercel (`VITE_API_BASE_URL` ends in `/api`), README.
+- Re-judge the journal answers when the Groq quota allows (D-032): `uv run python scripts/eval_rag.py --answers --set=journal`, 38 requests of the 100 a day.
 - **Fixes found by the eval (each its own task, Harshal decides; run the eval before and after):**
   - Planted instructions in a document are obeyed (D-032): the most important. Options to weigh: stronger prompt wording and marking where each passage starts and ends, a check of the answer against the passages, or both.
   - Questions that need two passages get nothing (D-032): the reranker scores passages one by one.
@@ -77,7 +89,7 @@ Rules: each slice works from UI to API to DB and is testable in the browser; fre
    - Dashboard endpoint + page, Ctrl+K palette.
    - Input from the 2026-12-20 walkthrough: the `simple` full-text config with all-words matching found 0 hits for "What are the limitations of BERT?", and any-word matching ranked stopword noise first, so keyword search needs stopword handling (options when planning), and the reranker is needed to fix the RRF order.
 4. **Deployment + eval + speed check**:
-   - D-030: backend in Docker on the Oracle Always Free ARM VM (check torch + Docling on ARM first) behind Caddy (HTTPS); database on Supabase Postgres; frontend on Vercel; environment variables.
+   - D-033 (replaces the Oracle part of D-030): light file reader (done), embeddings and reranker through Cloudflare, then backend on Render's free plan; database on Supabase Postgres; frontend on Vercel; environment variables.
    - Done (D-031, D-032): `seed.py` demo chat with 5 demo PDFs (4 tidy notes + a messy journal); `scripts/eval_rag.py` with 39 questions in two sets (search stages + LLM-judged answers).
    - Speed check: first token in about 2 s (spec 5.2) on the server's CPU.
    - README rewrite.
@@ -91,4 +103,5 @@ Rules: each slice works from UI to API to DB and is testable in the browser; fre
 - The console shows "Encountered a script tag while rendering React component": probably from `next-themes` (its theme script) with React 19, not from Slice 3. Harmless.
 - The first JS download is 503 kB after lazy pages (Vite still warns above 500 kB): React, Redux, the router and the UI base. Fine for now.
 - The shadcn components import `cn` from the `cn` npm package instead of `@/lib/utils` (as the existing ones already did).
-- Docling with OCR off loses formulas that are images (a perplexity formula slide came out empty) and keeps odd bullet glyphs (`�`) from some fonts. Accepted for now (D-008).
+- Files made on purpose to overload the server aren't stopped: a Word file is a zip, so a few KB can hold a very long document (100,000 empty paragraphs: 37 KB, 4.5 s of CPU on the laptop, more on Render). Decide in task 3 whether to limit the unpacked size.
+- The file reader (D-033) has no OCR: formulas and text that are images are lost. Formulas written as text come out on several lines. Tables without drawn lines are read as normal lines, and sideways text is left out.

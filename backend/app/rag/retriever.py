@@ -1,9 +1,9 @@
 """Hybrid search: finds the passages of one chat's documents that best answer a question
-(D-010, D-024, D-025, D-028).
+(D-010, D-024, D-025, D-028, D-034).
 
     question ─→ vector search: top 20 chunks by meaning (pgvector, cosine)  ─┐
              └→ keyword search: top 20 chunks by words (BM25)              ─┴→ RRF merge
-             → reranker scores every candidate 0-100 → drop those below 10 → best 6
+             → reranker scores every candidate 0-100 → the best 3, and up to 6 if they score enough
 
 Why both searches: vectors find passages that say the same thing in other words; keywords
 find exact names, codes and numbers that vectors blur. Reciprocal Rank Fusion merges the
@@ -12,9 +12,12 @@ so the two kinds of scores never need to be compared.
 
 Why a reranker: both searches compare the question and a chunk separately. A cross-encoder
 reads the question and the chunk together, which judges relevance much better, but it is
-too slow to run on every chunk. So it only re-scores the ~40 candidates. It also tells us
-when a candidate is not relevant at all: those are dropped, so a question the documents
-don't answer gets no passages and the model says so instead of using unrelated text.
+too slow to run on every chunk. So it only re-scores the ~40 candidates.
+
+Its order is good, but its scores are not: a right passage can come first with 0.2 out of 100
+when the question uses other words, has typos or needs two passages. So the best 3 are always
+sent, and the score only decides about the 4th to 6th. For a question the documents don't
+answer, these 3 are unrelated, and the prompt tells the model to say that the answer is missing.
 """
 
 import asyncio
@@ -37,6 +40,7 @@ logger = logging.getLogger("documind")
 
 CANDIDATES_PER_SEARCH = 20
 TOP_K = 6
+ALWAYS_KEPT = 3  # sent whatever their score (D-034)
 
 # One query does both searches and the merge. Only chunks of this chat's `ready`
 # documents are searched.
@@ -134,8 +138,8 @@ def to_relevance(raw_score: float) -> float:
 async def find_relevant_chunks(db: AsyncSession, chat_id: uuid.UUID, question: str) -> list[dict]:
     """The best (at most 6) relevant passages for the question, best first. Each is a dict
     with id, document_id, content, heading, page_number, filename, file_type (plus vector_rank
-    and keyword_rank, used only by the eval script). Empty if nothing matches or nothing is
-    relevant enough."""
+    and keyword_rank, used only by the eval script). Empty only if the chat has
+    no searchable text."""
     started = time.perf_counter()
     # The models are CPU/GPU-heavy, so they run in a thread and the server keeps serving others.
     query_vector = await asyncio.to_thread(embeddings.embed_question, question)
@@ -164,12 +168,17 @@ async def find_relevant_chunks(db: AsyncSession, chat_id: uuid.UUID, question: s
         key=lambda pair: pair[0],
         reverse=True,
     )
-    kept = [chunk for relevance, chunk in ranked if relevance >= min_score][:TOP_K]
+    kept = [
+        chunk
+        for position, (relevance, chunk) in enumerate(ranked[:TOP_K])
+        if position < ALWAYS_KEPT or relevance >= min_score
+    ]
 
     logger.info(
-        "Search: %d candidates, %d kept (score >= %g) in %.2f s",
+        "Search: %d candidates, %d kept (best %d, more if score >= %g) in %.2f s",
         len(candidates),
         len(kept),
+        ALWAYS_KEPT,
         min_score,
         time.perf_counter() - started,
     )

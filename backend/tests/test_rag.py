@@ -228,21 +228,23 @@ async def test_reranker_decides_the_final_order_and_keeps_six(
     assert len(reranker.pairs) == 10  # every candidate was scored
 
 
-async def test_reranker_drops_passages_below_the_minimum_score(
+async def test_best_three_passages_are_always_kept_and_more_only_with_a_good_score(
     client: AsyncClient, auth_headers: dict, db_session: AsyncSession, reranker: FakeReranker
 ):
     user_id, chat_id = await make_chat(client, auth_headers)
-    await add_document(db_session, user_id, chat_id, [("Relevant", 0), ("Borderline", 1), ("Unrelated", 2)])
-    # Raw scores → 0-100: 3.0 → 95, -2.0 → 12 (just above the default cutoff of 10), -6.0 → 0.2.
-    reranker.scores = {"Relevant": 3.0, "Borderline": -2.0, "Unrelated": -6.0}
+    names = ["First", "Second", "Third", "Fourth", "Fifth"]
+    await add_document(db_session, user_id, chat_id, [(name, n) for n, name in enumerate(names)])
+    # Raw scores → 0-100: 3.0 → 95, -5.0 → 0.7 (above the default minimum of 0.3), -6.0 → 0.2.
+    reranker.scores = {"First": 3.0, "Second": 2.0, "Third": 1.0, "Fourth": -5.0, "Fifth": -6.0}
 
     results = await retriever.find_relevant_chunks(db_session, chat_id, "anything")
 
-    assert [chunk["content"] for chunk in results] == ["Relevant", "Borderline"]
+    assert [chunk["content"] for chunk in results] == ["First", "Second", "Third", "Fourth"]
 
-    # Nothing relevant: no passages at all, so the model says the documents don't answer it.
-    reranker.scores = {"Relevant": -5.0, "Borderline": -7.0, "Unrelated": -9.0}
-    assert await retriever.find_relevant_chunks(db_session, chat_id, "anything") == []
+    # A right passage can score very low (other words, typos), so the best three always stay.
+    reranker.scores = {"First": -6.0, "Second": -7.0, "Third": -8.0, "Fourth": -9.0, "Fifth": -10.0}
+    results = await retriever.find_relevant_chunks(db_session, chat_id, "anything")
+    assert [chunk["content"] for chunk in results] == ["First", "Second", "Third"]
 
 
 def test_relevance_scale_is_0_to_100():

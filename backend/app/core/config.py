@@ -39,9 +39,9 @@ class Settings(BaseSettings):
     # MiniLM: small and English-only, ~8x faster than bge-reranker-base on a CPU, and it ranked
     # better on our test question.
     reranker_model: str = "cross-encoder/ms-marco-MiniLM-L6-v2"
-    # Passages scoring below this (0-100) are dropped, so the model only gets relevant ones
-    # (D-028). On our test questions relevant passages scored 27-100 and unrelated ones below 1.
-    reranker_min_score: float = 10.0
+    # The best 3 passages are always sent; the 4th to 6th only if they score at least this (0-100).
+    # Low, because right passages often score below 1 when the question uses other words (D-034).
+    reranker_min_score: float = 0.3
 
     # Supabase Storage (D-006). The secret key bypasses storage rules, so it stays
     # on the server; the browser only ever gets short-lived signed URLs.
