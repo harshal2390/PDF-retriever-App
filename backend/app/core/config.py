@@ -35,13 +35,14 @@ class Settings(BaseSettings):
     # Web search (D-029): free key at tavily.com. Empty = the web toggle answers from documents only.
     tavily_api_key: str = ""
 
-    # Cross-encoder that re-scores the search candidates (D-025). Runs locally like the embeddings.
-    # MiniLM: small and English-only, ~8x faster than bge-reranker-base on a CPU, and it ranked
-    # better on our test question.
-    reranker_model: str = "cross-encoder/ms-marco-MiniLM-L6-v2"
-    # Passages scoring below this (0-100) are dropped, so the model only gets relevant ones
-    # (D-028). On our test questions relevant passages scored 27-100 and unrelated ones below 1.
-    reranker_min_score: float = 10.0
+    # Cloudflare Workers AI runs the embedding model and the reranker (D-035). The token needs
+    # "Workers AI - Read" and "Workers AI - Edit".
+    cloudflare_account_id: str
+    cloudflare_api_token: str
+    # The best 3 passages are always sent; the 4th to 6th only if the reranker scores them at
+    # least this (0-100). Low, because right passages often score low when the question uses
+    # other words (D-034).
+    reranker_min_score: float = 1.0
 
     # Supabase Storage (D-006). The secret key bypasses storage rules, so it stays
     # on the server; the browser only ever gets short-lived signed URLs.

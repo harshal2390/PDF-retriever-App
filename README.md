@@ -1,159 +1,107 @@
-# DocuMind AI — Multi-PDF RAG SaaS Platform
+# DocuMind AI
 
-> **"Chat with your documents. Understand anything."**
+Chat with your documents. Upload PDF, Word, Markdown or text files into a chat, ask questions about them, and get answers that cite the exact document, page or section, and passage. You can open the original file at the cited page, and turn on web search for a question.
 
-DocuMind AI is a production-quality, modern Retrieval-Augmented Generation (RAG) platform. Designed with an editorial, minimal aesthetic inspired by Linear, Claude, and NotebookLM, it transforms multi-page PDF documents into interactive, grounded knowledge engines with verifiable page citations.
-
----
-
-## 🏛 Core Architectural Philosophy
-
-The defining UX concept of DocuMind AI is the transparent RAG pipeline:
+## How it works
 
 ```
-[Uploaded PDFs] ──▶ [Text Extraction & Chunking] ──▶ [Normalized Cosine FAISS Embeddings]
-                                                                  │
-[User Query] ──▶ [Vector Semantic Retrieval] ◀─────────────────────┘
-                       │
-                       ▼
-         [Top-K Ranked Source Excerpts]
-                       │
-                       ▼
-       [Grounded LLM Generation via Groq]
-                       │
-                       ▼
-      [Answer with Clickable [1][2] Inline Citations]
+upload  → file storage → read (headings, paragraphs, tables) → chunks → embeddings → PostgreSQL
+ask     → vector search + keyword search → merged → reranked → best passages → LLM → answer with [1] [2]
 ```
 
----
+- **Hybrid search:** by meaning (pgvector) and by words (BM25, written in SQL), merged with Reciprocal Rank Fusion, then re-scored by a reranker.
+- **Grounded answers:** the model gets the best 3 to 6 passages and is told to answer only from them. If the documents don't hold the answer, it is told to say so.
+- **Small server:** files are read without AI models, and the embedding model and the reranker run on Cloudflare Workers AI, so the backend fits in 512 MB of memory.
 
-## ⚡ Tech Stack
+Limits: 20 MB per file, 20 files per chat, 200 pages per PDF. Scanned files (images of text) are not supported. The search is built for English.
 
-### Backend
-- **Python 3.11**
-- **FastAPI**: Asynchronous REST API with CORS and Server-Sent Events (SSE) streaming
-- **SQLAlchemy 2.0**: Declarative ORM managing Users, Sessions, Conversations, Documents, Messages, and Devices
-- **LangChain**: Text splitters, document loaders, and prompt orchestration
-- **FAISS (`faiss-cpu`)**: Local high-performance vector store with persistence and similarity scoring
-- **Hugging Face (`sentence-transformers/all-MiniLM-L6-v2`)**: Normalized dense vector embeddings
-- **Groq API**: High-speed LPU inference with strict grounding prompts
-- **SQLite**: Zero-config persistent relational database with automatic migrations
+## Tech stack
 
-### Frontend
-- **React 18** with **TypeScript**
-- **Vite**: Ultra-fast bundler and dev server
-- **Tailwind CSS**: Custom color palette supporting Light (`#FAFAF9`) & Dark (`#09090B`) modes
-- **Lucide Icons**: Crisp modern iconography
-- **Clean Component Architecture**: Independent, modular components
+| Part | What |
+|---|---|
+| Backend | Python 3.12, FastAPI (async), SQLAlchemy 2, Alembic, uv |
+| Database | PostgreSQL 18 + pgvector |
+| AI | Groq (answers), Cloudflare Workers AI (`bge-base-en-v1.5` embeddings, `bge-reranker-base`), Tavily (web search) |
+| File storage | Supabase Storage, private bucket, signed links |
+| Frontend | React 19, TypeScript, Vite, Redux Toolkit + RTK Query, Tailwind CSS, shadcn/ui |
+| Tests and checks | pytest, ruff, oxlint, Prettier |
 
----
+## Run it locally
 
-## ✨ Key Features
+You need Python 3.12, [uv](https://docs.astral.sh/uv/), Node.js, PostgreSQL 17 or newer with pgvector 0.8 or newer, and free accounts at [Groq](https://console.groq.com/keys), [Cloudflare](https://dash.cloudflare.com) and [Supabase](https://supabase.com). A [Tavily](https://tavily.com) key is optional (web search).
 
-1. **Three-Zone Desktop Workspace**:
-   - **Left Zone**: Collapsible sidebar with navigation, grouped conversation history (*Today*, *Yesterday*, *Previous 7 days*, *Older*), search, and user settings.
-   - **Center Zone**: Editorial document-style conversation feed, interactive markdown formatting, suggestion chips, thinking state, and fixed bottom composer.
-   - **Right Zone**: Collapsible context & sources panel allowing per-document selection and side-by-side citation inspection.
-
-2. **Verifiable Inline Citations `[1]`, `[2]`**:
-   - Every grounded answer generates numbered citation brackets.
-   - Clicking any citation opens the **Source Grounding Panel**, highlighting the exact document chunk, page number, similarity score, and relevant excerpt.
-   - Quick actions to **Copy Citation** or **Preview Document Page**.
-
-3. **Multi-PDF Upload & Real-Time Processing Pipeline**:
-   - Drag-and-drop or multi-file picker.
-   - Step-by-step progress tracking: *Uploading* → *Parsing text* → *Splitting chunks* → *Generating embeddings* → *FAISS Indexing* → *Ready*.
-
-4. **Dedicated Document Library**:
-   - Filter and search across all uploaded documents.
-   - Inspect page counts, file sizes, chunk metrics, and indexing status.
-   - Rename, delete, preview text pages, or initiate direct single-doc chats.
-
-5. **Security & Session Management**:
-   - Active device sessions list showing browser, IP address, location, and last active timestamp.
-   - Single-click **Revoke Device** or **Sign Out of All Other Sessions**.
-
-6. **Command Palette (`Cmd/Ctrl + K`)**:
-   - Global modal for instant search across conversations and documents, theme toggling, and quick actions.
-
----
-
-## 🚀 Quick Start Guide
-
-### Prerequisites
-- Python 3.11+
-- Node.js 18+ and npm
-- Groq API Key (configured in `.env`)
-
-### 1. Backend Setup
+**Backend** (API on http://localhost:8000, docs at `/docs`)
 
 ```bash
-# Activate virtual environment
-# Windows:
-.\venv\Scripts\activate
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Run FastAPI backend
-uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+cd backend
+cp .env.example .env              # then fill it in, see below
+uv sync
+uv run alembic upgrade head       # creates the tables in the database of DATABASE_URL
+uv run fastapi dev app/main.py
 ```
 
-The API docs will be available at: `http://127.0.0.1:8000/docs`
-
-### 2. Frontend Setup
+**Frontend** (app on http://localhost:5173)
 
 ```bash
-# Navigate to frontend directory
 cd frontend
-
-# Install packages
 npm install
-
-# Start Vite dev server
 npm run dev
 ```
 
-Visit the application at: `http://localhost:5173`
+Optional demo data for local use: `uv run python scripts/seed.py` (from `backend/`) creates the user `user1@mail.com` / `Pass@123` with a chat of 5 indexed PDFs. Never run it against a public database: the password is in this file.
 
-### 3. Demo Account Credentials
-- **Email:** `demo@documind.ai`
-- **Password:** `password123`
-*(Or click "Fill Demo Credentials" on the login screen, or register a new account).*
+### Settings
 
----
+Backend, in `backend/.env`:
 
-## 🐳 Docker Deployment
+| Name | What |
+|---|---|
+| `DATABASE_URL` | `postgresql+asyncpg://user:password@host:5432/database` |
+| `JWT_SECRET` | 32 or more random characters; signs the login tokens |
+| `FRONTEND_URL` | the only website allowed to call the API, without a slash at the end |
+| `GROQ_API_KEY` | answers and chat titles |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | embeddings and reranker; the token needs "Workers AI - Read" and "Workers AI - Edit" |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `SUPABASE_BUCKET` | file storage: a private bucket; the key is the secret one, for the backend only |
+| `TAVILY_API_KEY` | optional: web search |
 
-To build and run the full stack container:
+Frontend: `VITE_API_BASE_URL`, the API's address ending in `/api` (default `http://localhost:8000/api`).
+
+## Tests and quality check
 
 ```bash
-docker build -t documind-ai .
-docker run -p 8000:8000 --env-file .env documind-ai
+cd backend
+uv run pytest                               # uses the real database; every test is rolled back
+uv run ruff check .
+uv run python scripts/eval_rag.py           # search quality on 39 questions about the demo chat
+uv run python scripts/eval_rag.py --answers # also answers them and lets an LLM judge the answers
+
+cd ../frontend
+npm run lint
+npm run build
 ```
 
-The FastAPI backend will automatically serve both the API endpoints and the pre-built React frontend bundle at `http://localhost:8000`.
+## Deployment
 
----
+Every service has a free plan. Set them up in this order:
 
-## 📡 REST API Reference
+1. **Database: Supabase Postgres.** Use the *Session pooler* address (port 5432) as `DATABASE_URL`, with `postgresql+asyncpg://` in front and `?ssl=require` at the end. Create the tables from your computer with `uv run alembic upgrade head`.
+2. **Backend: Render**, a Python web service.
+   - Root directory: `backend`
+   - Build command: `uv sync --frozen --no-dev`
+   - Start command: `uv run --no-sync uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+   - Environment: the settings above with a new `JWT_SECRET`, plus `PYTHON_VERSION` set to a full 3.12 version (for example `3.12.12`)
+3. **Frontend: Vercel**, root directory `frontend`, with `VITE_API_BASE_URL` = `https://<your-backend>/api`. `vercel.json` makes every address open the app, so reloading a page works.
+4. Set `FRONTEND_URL` on Render to the Vercel address.
 
-| Endpoint | Method | Description |
-| :--- | :---: | :--- |
-| `/api/auth/register` | `POST` | Create a new user account |
-| `/api/auth/login` | `POST` | Authenticate and obtain session token |
-| `/api/auth/me` | `GET` | Get current user profile |
-| `/api/auth/sessions` | `GET` | List active device sessions |
-| `/api/auth/sessions/{token}` | `DELETE` | Revoke a specific device session |
-| `/api/auth/sessions/revoke-others` | `POST` | Revoke all other active sessions |
-| `/api/dashboard/stats` | `GET` | Document, conversation, and page statistics |
-| `/api/sessions` | `GET` / `POST` | List conversations or create a new session |
-| `/api/sessions/{id}` | `GET` / `PATCH` / `DELETE` | Get, rename, archive, or delete conversation |
-| `/api/sessions/{id}/documents` | `GET` / `PUT` | Get or update selected documents for session |
-| `/api/sessions/{id}/upload` | `POST` | Upload and index multiple PDFs into session |
-| `/api/sessions/{id}/messages` | `GET` | Retrieve chat history for conversation |
-| `/api/sessions/{id}/query` | `POST` | Query RAG engine (supports SSE stream & JSON) |
-| `/api/documents` | `GET` | Full user document library |
-| `/api/documents/{id}/preview` | `GET` | Preview extracted text from document pages |
-| `/api/settings` | `GET` / `PUT` | AI model parameters and theme preferences |
-| `/api/search` | `GET` | Global search across titles and document names |
+Limits of the free plans: Render sleeps after 15 minutes without visitors and needs about a minute to wake up; Groq allows 100 requests a day on the default model; Cloudflare allows 10,000 "neurons" (its unit of AI work) a day.
+
+The text of uploaded documents is sent to Cloudflare (embeddings, reranking), and the passages that match a question to Groq (the answer).
+
+## Project layout
+
+```
+backend/app/       auth, chats, documents, dashboard (router → service → models), rag (search and answers), core
+backend/scripts/   demo data and quality check
+frontend/src/      app (store, router), features (one folder each), components
+docs/              spec.md (what it does), flow.md (step by step), decisions.md (why), handover.md (status)
+```

@@ -90,7 +90,7 @@ const FEATURES: { icon: LucideIcon; title: string; text: string }[] = [
 ];
 
 const PIPELINE = [
-  { title: 'Parse', text: 'Docling reads the structure: headings, lists, tables, pages.' },
+  { title: 'Parse', text: 'Your file is read with its structure: headings, lists, tables, pages.' },
   { title: 'Chunk', text: 'Text is split along that structure, keeping page and heading.' },
   { title: 'Embed', text: 'An open-source model turns each chunk into a meaning vector.' },
   { title: 'Retrieve', text: 'Vector and keyword search run together and are merged.' },

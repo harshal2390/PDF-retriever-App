@@ -1,7 +1,7 @@
 """Measures how well DocuMind finds and answers, on a fixed set of questions (D-031, D-032).
 
 Run from backend/ after scripts/seed.py has filled the demo chat:
-    uv run python scripts/eval_rag.py                search only: free, no AI calls, ~1 min
+    uv run python scripts/eval_rag.py                search only: free, no Groq calls, ~1 min
     uv run python scripts/eval_rag.py --answers      also answers every question and lets an AI
                                                      judge check the answer (2 Groq calls each)
     add --set=notes or --set=journal                 only the questions of that set
@@ -17,15 +17,15 @@ Part 1, search. Every question is scored at four stages of the search:
     vector    the 20 nearest chunks by meaning
     keyword   the 20 best chunks by words (BM25)
     hybrid    both lists merged with RRF: what the reranker receives
-    final     after the reranker and the cutoff: what the app really sends (at most 6)
+    final     after the reranker: what the app really sends (the best 3, at most 6)
 Two scores per stage and set, over the questions the documents answer:
     hit@6  share of questions with a hit among the first 6 passages (we send at most 6)
     MRR    average of 1 / position of the first hit (1st = 1, 2nd = 0.5, 3rd = 0.33, none = 0):
            it rewards putting the right passage near the top
-Questions the documents don't answer come in two kinds. "not in the notes": nothing related
-is in them, so the right result is that nothing is sent. "detail not in the notes": the topic
-is there but not the asked detail, so passages may be sent and Part 2 checks that the answer
-says the detail is missing.
+Questions the documents don't answer come in two kinds: "not in the notes" (nothing related is
+in them) and "detail not in the notes" (the topic is there, the asked detail is not). At least
+3 passages are always sent (D-034), so only Part 2 can check these: the answer must say that
+the documents don't contain it.
 
 Part 2, answers (--answers). Each question is answered exactly like in the app (same prompt
 and model, no chat history), then a second call to the model judges the answer: is every
@@ -51,7 +51,7 @@ from app.core.errors import AppError  # noqa: E402
 from app.rag import embeddings, generator, retriever  # noqa: E402
 
 QUESTIONS_FILE = Path(__file__).resolve().parent / "eval_questions.json"
-DEMO_CHAT_TITLE = "Placement notes (demo)"  # the chat scripts/seed.py fills
+DEMO_CHAT_TITLE = "Placement notes"  # the chat scripts/seed.py fills
 STAGES = ("vector", "keyword", "hybrid", "final")
 
 JUDGE_PROMPT = """You check answers given by a document question-answering app.
@@ -89,7 +89,7 @@ async def evaluate_search(chat_id, questions: list[dict]) -> list[dict]:
         for item in questions:
             question = item["question"]
             # The same query the app runs, read directly to see each search's own ranking.
-            query_vector = await asyncio.to_thread(embeddings.embed_question, question)
+            query_vector = await embeddings.embed_question(question)
             await db.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
             rows = await db.execute(
                 retriever.HYBRID_SEARCH_SQL,
@@ -135,9 +135,7 @@ def print_search_report(results: list[dict]) -> None:
             columns = " ".join(
                 f"{hits[name] or '-':>{width}}" for name, width in zip(STAGES, (6, 7, 6, 5), strict=True)
             )
-        elif item["type"] == "not in the notes":
-            columns = f"{'nothing sent ✓' if sent == 0 else f'sent {sent} ✗':>27}"
-        else:  # the topic is there, the detail is not: passages may come, Part 2 judges the answer
+        else:  # not answered by the documents: Part 2 judges the answer
             columns = f"{f'sent {sent}':>27}"
         print(f"{number:>2}  {item['type']:24} {columns}  {item['question'][:70]}")
     print("Numbers = position of the first passage that holds the answer (- = not in the first 6).")
@@ -146,7 +144,7 @@ def print_search_report(results: list[dict]) -> None:
         "vector": "vector only (meaning)",
         "keyword": "keyword only (BM25)",
         "hybrid": "hybrid (RRF), before the reranker",
-        "final": "final: reranker + cutoff (sent)",
+        "final": "final: after the reranker (sent)",
     }
     for set_name in dict.fromkeys(r["item"]["set"] for r in results):  # each set, in file order
         in_set = [r for r in results if r["item"]["set"] == set_name]
@@ -162,9 +160,6 @@ def print_search_report(results: list[dict]) -> None:
         print(f"  Right passage among the reranker's candidates: {in_candidates}/{len(answerable)}")
         sent = [len(r["final"]) for r in answerable]
         print(f"  Passages sent per question: {sum(sent) / len(sent):.1f} on average")
-        unrelated = [r for r in in_set if r["item"]["type"] == "not in the notes"]
-        nothing = sum(len(r["final"]) == 0 for r in unrelated)
-        print(f"  Unrelated questions that got no passages: {nothing}/{len(unrelated)}")
 
 
 async def evaluate_answers(results: list[dict]) -> None:

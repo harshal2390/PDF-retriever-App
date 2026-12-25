@@ -7,8 +7,7 @@ Login:  user1@mail.com / Pass@123   (local development only)
 The demo chat holds the PDFs in scripts/demo_docs/ (placement notes on operating systems,
 DBMS, computer networks and OOP, written for this project, D-031). They go through the real
 file storage and indexing code, so the chat behaves exactly like one filled from the browser;
-scripts/eval_rag.py measures the search on it. Indexing takes about a minute on a GPU and a
-few minutes on a CPU.
+scripts/eval_rag.py measures the search on it. Indexing takes less than a minute.
 """
 
 import asyncio

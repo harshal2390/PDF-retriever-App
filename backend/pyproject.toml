@@ -6,51 +6,25 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.20.1",
     "asyncpg>=0.32.0",
-    "docling>=2.159.1",
     "fastapi[standard]>=0.168.3",
+    "httpx>=0.28.1",
     "langchain-groq>=1.2.1",
+    "pdfplumber>=0.11.11",
     "pgvector>=0.5.1",
     "pwdlib[argon2]>=0.4.2",
     "pydantic-settings>=2.16.4",
     "pyjwt>=2.15.1",
-    "sentence-transformers>=6.3.0",
+    "python-docx>=1.2.0",
     "sqlalchemy[asyncio]>=2.1.10",
     "supabase>=2.34.3",
     "tavily-python>=0.8.5",
-    "torch>=2.16.0",
-    "torchvision>=0.29.2",
 ]
 
 [tool.uv]
 package = false
 
-# PyTorch (needed by Docling and sentence-transformers) comes from PyTorch's own index (D-023):
-# - Windows (development laptop, NVIDIA GPU): CUDA build, so indexing runs on the GPU (~4x faster).
-# - Linux (the server) and macOS: CPU build, several GB smaller. macOS still gets Apple's GPU (MPS).
-# The code picks the device at runtime, so the same code runs everywhere.
-[[tool.uv.index]]
-name = "pytorch-cpu"
-url = "https://download.pytorch.org/whl/cpu"
-explicit = true
-
-[[tool.uv.index]]
-name = "pytorch-cuda"
-url = "https://download.pytorch.org/whl/cu132"
-explicit = true
-
-[tool.uv.sources]
-torch = [
-    { index = "pytorch-cuda", marker = "sys_platform == 'win32'" },
-    { index = "pytorch-cpu", marker = "sys_platform != 'win32'" },
-]
-torchvision = [
-    { index = "pytorch-cuda", marker = "sys_platform == 'win32'" },
-    { index = "pytorch-cpu", marker = "sys_platform != 'win32'" },
-]
-
 [dependency-groups]
 dev = [
-    "httpx>=0.28.1",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "ruff>=0.17.8",

@@ -1,9 +1,9 @@
 """Hybrid search: finds the passages of one chat's documents that best answer a question
-(D-010, D-024, D-025, D-028).
+(D-010, D-024, D-025, D-028, D-034, D-035).
 
     question ─→ vector search: top 20 chunks by meaning (pgvector, cosine)  ─┐
              └→ keyword search: top 20 chunks by words (BM25)              ─┴→ RRF merge
-             → reranker scores every candidate 0-100 → drop those below 10 → best 6
+             → reranker scores every candidate 0-100 → the best 3, and up to 6 if they score enough
 
 Why both searches: vectors find passages that say the same thing in other words; keywords
 find exact names, codes and numbers that vectors blur. Reciprocal Rank Fusion merges the
@@ -12,20 +12,19 @@ so the two kinds of scores never need to be compared.
 
 Why a reranker: both searches compare the question and a chunk separately. A cross-encoder
 reads the question and the chunk together, which judges relevance much better, but it is
-too slow to run on every chunk. So it only re-scores the ~40 candidates. It also tells us
-when a candidate is not relevant at all: those are dropped, so a question the documents
-don't answer gets no passages and the model says so instead of using unrelated text.
+too slow to run on every chunk. So it only re-scores the ~40 candidates.
+
+Its order is good, but its scores are not: a right passage can come first with 0.2 out of 100
+when the question uses other words, has typos or needs two passages. So the best 3 are always
+sent, and the score only decides about the 4th to 6th. For a question the documents don't
+answer, these 3 are unrelated, and the prompt tells the model to say that the answer is missing.
 """
 
-import asyncio
 import logging
-import math
 import time
 import uuid
-from functools import cache
 
 from pgvector.sqlalchemy import Vector
-from sentence_transformers import CrossEncoder
 from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,8 +34,10 @@ from app.rag import embeddings
 
 logger = logging.getLogger("documind")
 
+RERANKER_MODEL = "@cf/baai/bge-reranker-base"  # on Cloudflare Workers AI (D-035)
 CANDIDATES_PER_SEARCH = 20
 TOP_K = 6
+ALWAYS_KEPT = 3  # sent whatever their score (D-034)
 
 # One query does both searches and the merge. Only chunks of this chat's `ready`
 # documents are searched.
@@ -117,28 +118,25 @@ HYBRID_SEARCH_SQL = text(
 ).bindparams(bindparam("embedding", type_=Vector(EMBEDDING_DIMENSIONS)))
 
 
-@cache
-def get_reranker() -> CrossEncoder:
-    """Loaded once (at startup, see main.py). The first call downloads the model (~90 MB).
-    Like the embeddings, it runs on the GPU when there is one, otherwise the CPU (D-023)."""
-    return CrossEncoder(get_settings().reranker_model)
-
-
-def to_relevance(raw_score: float) -> float:
-    """The reranker's raw score (any number: high = relevant, very negative = unrelated) as
-    0-100, using the sigmoid curve: 0 → 50, +2 → 88, -2 → 12. Easier to read and to set a
-    cutoff on. Not a calibrated "percent sure": the model was trained to rank, not to measure."""
-    return 100 / (1 + math.exp(-raw_score))
+async def score_passages(question: str, passages: list[str]) -> list[float]:
+    """How well each passage answers the question, 0-100, in the order of `passages`. Not a
+    calibrated "percent sure": the model was trained to rank, not to measure."""
+    result = await embeddings.run_model(
+        RERANKER_MODEL, {"query": question, "contexts": [{"text": passage} for passage in passages]}
+    )
+    scores = [0.0] * len(passages)
+    for item in result["response"]:  # best first; `id` is the passage's position
+        scores[item["id"]] = 100 * item["score"]
+    return scores
 
 
 async def find_relevant_chunks(db: AsyncSession, chat_id: uuid.UUID, question: str) -> list[dict]:
     """The best (at most 6) relevant passages for the question, best first. Each is a dict
     with id, document_id, content, heading, page_number, filename, file_type (plus vector_rank
-    and keyword_rank, used only by the eval script). Empty if nothing matches or nothing is
-    relevant enough."""
+    and keyword_rank, used only by the eval script). Empty only if the chat has
+    no searchable text."""
     started = time.perf_counter()
-    # The models are CPU/GPU-heavy, so they run in a thread and the server keeps serving others.
-    query_vector = await asyncio.to_thread(embeddings.embed_question, question)
+    query_vector = await embeddings.embed_question(question)
 
     # The HNSW index finds nearest chunks across ALL chats, and the chat filter is applied
     # after. Iterative scan makes pgvector keep searching until 20 chunks of this chat are
@@ -153,23 +151,30 @@ async def find_relevant_chunks(db: AsyncSession, chat_id: uuid.UUID, question: s
         return []
 
     # The heading is scored with the text: "Limitations" in the heading is strong evidence.
-    pairs = [
-        (question, f"{chunk['heading']}\n{chunk['content']}" if chunk["heading"] else chunk["content"])
-        for chunk in candidates
-    ]
-    raw_scores = await asyncio.to_thread(get_reranker().predict, pairs, batch_size=16)
+    scores = await score_passages(
+        question,
+        [
+            f"{chunk['heading']}\n{chunk['content']}" if chunk["heading"] else chunk["content"]
+            for chunk in candidates
+        ],
+    )
     min_score = get_settings().reranker_min_score
     ranked = sorted(
-        ((to_relevance(float(score)), chunk) for score, chunk in zip(raw_scores, candidates, strict=True)),
+        zip(scores, candidates, strict=True),
         key=lambda pair: pair[0],
         reverse=True,
     )
-    kept = [chunk for relevance, chunk in ranked if relevance >= min_score][:TOP_K]
+    kept = [
+        chunk
+        for position, (relevance, chunk) in enumerate(ranked[:TOP_K])
+        if position < ALWAYS_KEPT or relevance >= min_score
+    ]
 
     logger.info(
-        "Search: %d candidates, %d kept (score >= %g) in %.2f s",
+        "Search: %d candidates, %d kept (best %d, more if score >= %g) in %.2f s",
         len(candidates),
         len(kept),
+        ALWAYS_KEPT,
         min_score,
         time.perf_counter() - started,
     )
