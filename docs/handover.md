@@ -50,7 +50,7 @@ Spec v1.6, decisions D-001 to D-035, flows in `docs/flow.md`. Slices 1-3 and the
 
 - **Deploy, in this order:**
   1. Done: `deploy-render` is pushed to GitHub (Render and Vercel deploy from there).
-  2. Done (2026-12-25): the live database is in the Supabase project that also stores the files (Postgres 17.12, pgvector 0.8.2). Its address is only in `backend/.env.production` (ignored by git). The tables were created from the laptop with `uv run alembic upgrade head`; a full test with a temporary user worked and was deleted, so all tables are empty. Don't run the seed there: its password is public. Still open: turn the Data API off in Supabase (it still answered), then check that file uploads still work.
+  2. Done (2026-12-25): the live database is in the Supabase project that also stores the files (Postgres 17.12, pgvector 0.8.2). Its address is only in `backend/.env.production` (ignored by git). The tables were created from the laptop with `uv run alembic upgrade head`; a full test with a temporary user worked and was deleted. Then Harshal's choice: all local data was copied there with `pg_dump --data-only` and `psql` (2 users, 6 chats, 8 documents, 369 chunks, 36 messages; every table compared, login and all 8 files checked). Still open: the copied test accounts keep their local passwords, and the seed's password is public in this repository, so change it before the live site is shared; turn the Data API off in Supabase (it still answered), then check that file uploads still work.
   3. Backend on Render: branch `deploy-render`, the commands are in the README; `PYTHON_VERSION` = a full 3.12 version, a new `JWT_SECRET`. Stop if it asks for a card.
   4. Frontend on Vercel: root `frontend`, `VITE_API_BASE_URL` = the Render address + `/api`; then `FRONTEND_URL` on Render = the Vercel address, no slash at the end.
   5. Test the live app (register, upload, ask, open a cited page, reload a chat page), measure the speed on 0.1 CPU, then merge into `main` and point Render and Vercel at `main`.
@@ -92,6 +92,7 @@ Rules: each slice works from UI to API to DB and is testable in the browser; fre
 
 ## Known issues / notes
 
+- The local and the live database point to the same files in Supabase Storage: deleting a copied chat or document in one also deletes its file for the other (the text and the answers stay, "Open file" fails).
 - Cloudflare's free 10,000 neurons a day are shared by the laptop and the live app: indexing and questions stop until the next day when they are used up.
 - Indexing runs inside the API process (BackgroundTasks). Every `fastapi dev` reload restarts it, so a document that is indexing while you edit backend code becomes `failed` ("interrupted"); upload it again.
 - Groq free tier: 100 requests a day for gpt-oss-120b, over a rolling 24 hours (seen in a 429 message on 2026-12-24). The deployed app shares it, so about 100 answers a day on the default model; after that every question shows "The AI service is busy". Each answer also makes a title call (on the smaller title model) while the chat is "New chat".
