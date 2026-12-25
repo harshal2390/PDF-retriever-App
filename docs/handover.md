@@ -50,7 +50,7 @@ Spec v1.6, decisions D-001 to D-035, flows in `docs/flow.md`. Slices 1-3 and the
 
 - **Deploy, in this order:**
   1. Done: `deploy-render` is pushed to GitHub (Render and Vercel deploy from there).
-  2. Database: Harshal creates a Supabase database password (letters and numbers only) and turns the Data API off (the app doesn't use it for tables). Check Postgres 17+ and pgvector 0.8+. Create the tables from the laptop: `$env:DATABASE_URL = "postgresql+asyncpg://postgres.<ref>:<password>@<pooler-host>:5432/postgres?ssl=require"` (Session pooler), then `uv run alembic upgrade head`. Don't run the seed there: its password is public.
+  2. Done (2026-12-25): the live database is in the Supabase project that also stores the files (Postgres 17.12, pgvector 0.8.2). Its address is only in `backend/.env.production` (ignored by git). The tables were created from the laptop with `uv run alembic upgrade head`; a full test with a temporary user worked and was deleted, so all tables are empty. Don't run the seed there: its password is public. Still open: turn the Data API off in Supabase (it still answered), then check that file uploads still work.
   3. Backend on Render: branch `deploy-render`, the commands are in the README; `PYTHON_VERSION` = a full 3.12 version, a new `JWT_SECRET`. Stop if it asks for a card.
   4. Frontend on Vercel: root `frontend`, `VITE_API_BASE_URL` = the Render address + `/api`; then `FRONTEND_URL` on Render = the Vercel address, no slash at the end.
   5. Test the live app (register, upload, ask, open a cited page, reload a chat page), measure the speed on 0.1 CPU, then merge into `main` and point Render and Vercel at `main`.
