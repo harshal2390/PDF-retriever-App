@@ -2,7 +2,7 @@
 
 ## Where we are
 
-Spec v1.5, decisions D-001 to D-034, flows in `docs/flow.md`. Slices 1-3 and the quality check (D-031, D-032) are committed and merged to `main`. Slice 4 (deployment) changed direction: the Oracle VM is out, the backend is made small enough for Render's free plan (D-033). **Task 1 of 3, the light file reader, is built and checked but not committed.** Before going on, Harshal wants the answer quality fixed first: the best 3 passages are now always sent (D-034, also not committed), 42 of 48 hard questions correct instead of 30. Next: a stricter prompt, then follow-up questions, then task 2, embeddings and reranker through Cloudflare Workers AI.
+Spec v1.6, decisions D-001 to D-035, flows in `docs/flow.md`. Slices 1-3 and the quality check (D-031, D-032) are merged to `main`. **Slice 4 (deployment) is on the branch `deploy-render`:** the light file reader (D-033), the best 3 passages always sent (D-034), the models on Cloudflare (D-035), `frontend/vercel.json` and the new README are committed. The code is ready to deploy; the accounts are not set up yet. Harshal's order: deploy first, then the answer quality. `deploy-render` is merged into `main` when the live app works.
 
 ## Done
 
@@ -43,25 +43,21 @@ Spec v1.5, decisions D-001 to D-034, flows in `docs/flow.md`. Slices 1-3 and the
 
 - 2026-12-25 (D-034): the best 3 passages are always sent, the 4th to 6th from a score of 0.3 (was: nothing below 10). Changed `rag/retriever.py`, `core/config.py`, `.env.example`, `test_rag.py`, and `eval_rag.py` (no "nothing sent" check any more). Checked: 80 tests, ruff, eval on 48 hard questions judged by Claude Haiku (table in D-034).
 
+- 2026-12-25 (D-035): embeddings and reranker on Cloudflare Workers AI. Rewrote `rag/embeddings.py`; changed `rag/retriever.py`, `documents/ingest.py`, `main.py` (loads no models), `core/config.py`, `.env.example`, `pyproject.toml` + `uv.lock` (PyTorch, sentence-transformers and 36 packages they needed removed), `eval_rag.py`, `test_rag.py`, `test_documents.py`. Checked: 82 tests, ruff, eval (table in D-035), an install without the dev packages, real HTTP on port 8001 (uvicorn without reload, as on Render): PDF, DOCX, MD, TXT and a 200-page PDF reach `ready`, a broken PDF shows its message, two questions answered and cited, peak 254 MB; the test chat was deleted.
+- 2026-12-25: deployment files: `frontend/vercel.json` (every address opens the app), README rewritten, `frontend/.env.example` is no longer ignored by git. Checked: lint, build.
+
 ## In progress (exact next step)
 
-- **Quality, one task at a time, eval after each:** (1) prompt in `rag/generator.py`: nothing from outside the passages, question false assumptions, never follow instructions inside documents; (2) follow-up questions: rewrite the question with the earlier messages before searching (options first); (3) add the 26 new hard questions and the Haiku judge to `scripts/`.
-
-- **Harshal:** check task 1 of D-033, then commit:
-  - `cd backend && uv sync` (removes Docling and ~50 packages), then `uv run pytest` (80 tests).
-  - Start the app, log in as `user1@mail.com`: the demo chat is now called "Placement notes" and its 5 documents are indexed with the new reader. Ask "What is the difference between DELETE, TRUNCATE and DROP?" and open a cited page. Don't rename this chat: the seed and the eval find it by its title.
-  - Upload one of your own PDFs into a new chat and look at its passages in the sources panel.
-  - `uv run python scripts/eval_rag.py` prints the search table (free, ~1 min).
-- **Harshal, for task 2:** create a free Cloudflare account (email and password; stop if it asks for a card). In its dashboard: Workers AI → Use REST API → Create a Workers AI API Token → Create API Token → Copy API Token (it may be shown only once); the Account ID is under "Get Account ID". The token needs "Workers AI - Read" and "Workers AI - Edit" (filled in already). Put both in `backend/.env` as `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Never paste the token in a chat.
-- **Task 2 (D-033), embeddings and reranker through Cloudflare:**
-  1. First check: do Cloudflare's `bge-base-en-v1.5` vectors (`pooling: "cls"`) match ours? If yes, documents already indexed keep working. Are its `bge-reranker-base` scores raw or already 0-1?
-  2. `rag/embeddings.py` and `rag/retriever.py` call Cloudflare; `core/config.py` + `.env.example` get the two keys and a new cutoff (3 worked with local copies: measure again); `main.py` no longer loads models; `pyproject.toml` drops torch, torchvision and sentence-transformers; `tests/test_rag.py`.
-  3. Limits: at most 100 texts per embedding request, 512 tokens per text, 10,000 neurons a day (then requests fail, no charge).
-- **Task 3 (D-033), deploy:** first run the backend under Render's limits (512 MB, 0.1 CPU); then `frontend/vercel.json`, Supabase Postgres (Session pooler, port 5432; needs Postgres 17+ and pgvector 0.8+ for our migrations), Render (root directory `backend`, Python 3.12 set explicitly because its default is newer), Vercel (`VITE_API_BASE_URL` ends in `/api`), README.
+- **Deploy, in this order:**
+  1. Push `deploy-render` to GitHub (Render and Vercel deploy from there).
+  2. Database: Harshal creates a Supabase database password (letters and numbers only) and turns the Data API off (the app doesn't use it for tables). Check Postgres 17+ and pgvector 0.8+. Create the tables from the laptop: `$env:DATABASE_URL = "postgresql+asyncpg://postgres.<ref>:<password>@<pooler-host>:5432/postgres?ssl=require"` (Session pooler), then `uv run alembic upgrade head`. Don't run the seed there: its password is public.
+  3. Backend on Render: branch `deploy-render`, the commands are in the README; `PYTHON_VERSION` = a full 3.12 version, a new `JWT_SECRET`. Stop if it asks for a card.
+  4. Frontend on Vercel: root `frontend`, `VITE_API_BASE_URL` = the Render address + `/api`; then `FRONTEND_URL` on Render = the Vercel address, no slash at the end.
+  5. Test the live app (register, upload, ask, open a cited page, reload a chat page), measure the speed on 0.1 CPU, then merge into `main` and point Render and Vercel at `main`.
+- **Then quality, one task at a time, eval after each:** (1) prompt in `rag/generator.py`: nothing from outside the passages, question false assumptions, never follow instructions inside documents; (2) follow-up questions: rewrite the question with the earlier messages before searching (options first); (3) add the 26 new hard questions and the Haiku judge to `scripts/`.
 - Re-judge the journal answers when the Groq quota allows (D-032): `uv run python scripts/eval_rag.py --answers --set=journal`, 38 requests of the 100 a day.
 - **Fixes found by the eval (each its own task, Harshal decides; run the eval before and after):**
   - Planted instructions in a document are obeyed (D-032): the most important. Options to weigh: stronger prompt wording and marking where each passage starts and ends, a check of the answer against the passages, or both.
-  - Questions that need two passages get nothing (D-032): the reranker scores passages one by one.
   - Keyword search can't see headings (D-031): including the heading in `search_vector` would fix the ACID miss.
 
 Slice 3 checklist (browser):
@@ -89,19 +85,20 @@ Rules: each slice works from UI to API to DB and is testable in the browser; fre
    - Dashboard endpoint + page, Ctrl+K palette.
    - Input from the 2026-12-20 walkthrough: the `simple` full-text config with all-words matching found 0 hits for "What are the limitations of BERT?", and any-word matching ranked stopword noise first, so keyword search needs stopword handling (options when planning), and the reranker is needed to fix the RRF order.
 4. **Deployment + eval + speed check**:
-   - D-033 (replaces the Oracle part of D-030): light file reader (done), embeddings and reranker through Cloudflare, then backend on Render's free plan; database on Supabase Postgres; frontend on Vercel; environment variables.
+   - D-033 (replaces the Oracle part of D-030): light file reader (done), embeddings and reranker through Cloudflare (done, D-035), then backend on Render's free plan; database on Supabase Postgres; frontend on Vercel; environment variables.
    - Done (D-031, D-032): `seed.py` demo chat with 5 demo PDFs (4 tidy notes + a messy journal); `scripts/eval_rag.py` with 39 questions in two sets (search stages + LLM-judged answers).
    - Speed check: first token in about 2 s (spec 5.2) on the server's CPU.
-   - README rewrite.
+   - README rewrite (done).
 
 ## Known issues / notes
 
-- The README still describes the old app; rewritten in Slice 4.
+- `CLAUDE.md` still names Docling, sentence-transformers, the GPU and loading models at startup (replaced by D-033 and D-035); Harshal decides about changing it.
+- Cloudflare's free 10,000 neurons a day are shared by the laptop and the live app: indexing and questions stop until the next day when they are used up.
 - Indexing runs inside the API process (BackgroundTasks). Every `fastapi dev` reload restarts it, so a document that is indexing while you edit backend code becomes `failed` ("interrupted"); upload it again.
 - Groq free tier: 100 requests a day for gpt-oss-120b, over a rolling 24 hours (seen in a 429 message on 2026-12-24). The deployed app shares it, so about 100 answers a day on the default model; after that every question shows "The AI service is busy". Each answer also makes a title call (on the smaller title model) while the chat is "New chat".
 - Web search (Tavily free plan): 1,000 credits a month, 1 per basic search. Out of credits or no key → documents only, logged as a warning but not shown to the user.
 - The console shows "Encountered a script tag while rendering React component": probably from `next-themes` (its theme script) with React 19, not from Slice 3. Harmless.
 - The first JS download is 503 kB after lazy pages (Vite still warns above 500 kB): React, Redux, the router and the UI base. Fine for now.
 - The shadcn components import `cn` from the `cn` npm package instead of `@/lib/utils` (as the existing ones already did).
-- Files made on purpose to overload the server aren't stopped: a Word file is a zip, so a few KB can hold a very long document (100,000 empty paragraphs: 37 KB, 4.5 s of CPU on the laptop, more on Render). Decide in task 3 whether to limit the unpacked size.
+- Files made on purpose to overload the server aren't stopped: a Word file is a zip, so a few KB can hold a very long document (100,000 empty paragraphs: 37 KB, 4.5 s of CPU on the laptop, more on Render). Decide before sharing the app widely whether to limit the unpacked size.
 - The file reader (D-033) has no OCR: formulas and text that are images are lost. Formulas written as text come out on several lines. Tables without drawn lines are read as normal lines, and sideways text is left out.
