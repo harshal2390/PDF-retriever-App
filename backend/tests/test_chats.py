@@ -152,9 +152,14 @@ class FakeAI:
         self.error: AppError | None = None  # raised instead of answering
         self.title: str | Exception = "BERT token limit"
         self.calls: list[dict] = []
+        self.searches: list[str] = []
         self.web_searches: list[str] = []
 
+    async def write_search_question(self, question, history):
+        return f"{question} (rewritten)" if history else question
+
     async def find_relevant_chunks(self, db, chat_id, question):
+        self.searches.append(question)
         return [CHUNK]
 
     async def search_web(self, question):
@@ -178,6 +183,7 @@ def ai(monkeypatch: pytest.MonkeyPatch) -> FakeAI:
     fake = FakeAI()
     monkeypatch.setattr(retriever, "find_relevant_chunks", fake.find_relevant_chunks)
     monkeypatch.setattr(web_search, "search_web", fake.search_web)
+    monkeypatch.setattr(generator, "write_search_question", fake.write_search_question)
     monkeypatch.setattr(generator, "generate_answer", fake.generate_answer)
     monkeypatch.setattr(generator, "generate_chat_title", fake.generate_chat_title)
     return fake
@@ -248,6 +254,8 @@ async def test_follow_up_sends_history_and_keeps_title(
     response = await ask(client, auth_headers, chat_id, question="And the second one?")
 
     assert response.json()["chat_title"] == "BERT token limit"
+    # The search gets the rewritten question; the answer and the chat keep the user's own words.
+    assert ai.searches == ["What are the limits?", "And the second one? (rewritten)"]
     assert ai.calls[1]["question"] == "And the second one?"
     # Saved in asking order, question before its answer (both are saved in one transaction,
     # so they must not share a timestamp). History goes to Groq in the same order.

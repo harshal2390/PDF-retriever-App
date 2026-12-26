@@ -1,7 +1,8 @@
 """Measures how well DocuMind finds and answers, on a fixed set of questions (D-031, D-032, D-036).
 
 Run from backend/ after scripts/seed.py has filled the demo chat:
-    uv run python scripts/eval_rag.py              search only: free, no Groq calls, ~1 min
+    uv run python scripts/eval_rag.py              search only: free, ~1 min (3 small Groq
+                                                   calls that rewrite the follow-ups)
     uv run python scripts/eval_rag.py --answers    also answers the 48 hard questions (48 Groq calls,
                                                    ~15 min) and lets Claude Haiku judge the answers
     add --set=notes, --set=journal or --set=hard   only the questions of that set
@@ -101,12 +102,22 @@ def find_first_hit(chunks: list[dict], item: dict, limit: int | None = retriever
     return None
 
 
+def get_history(item: dict) -> list[SimpleNamespace]:
+    """The earlier turn of a follow-up question, as the app's own messages look."""
+    return [
+        SimpleNamespace(role=role, content=turn[key])
+        for turn in item.get("history", [])
+        for role, key in (("user", "question"), ("assistant", "answer"))
+    ]
+
+
 async def evaluate_search(chat_id, questions: list[dict]) -> list[dict]:
     results = []
     async with SessionLocal() as db:
         for item in questions:
             question = item["question"]
             if item["set"] == "hard":
+                question = await generator.write_search_question(question, get_history(item))
                 final = await retriever.find_relevant_chunks(db, chat_id, question)
                 sent = "\n".join(f"{chunk['heading']} {chunk['content']}" for chunk in final).lower()
                 missing = [phrase for phrase in item["needs"] if phrase.lower() not in sent]
@@ -215,11 +226,6 @@ async def answer_questions(results: list[dict]) -> list[dict]:
             }
             for index, chunk in enumerate(result["final"], start=1)
         ]
-        history = [
-            SimpleNamespace(role=role, content=turn[key])
-            for turn in item.get("history", [])
-            for role, key in (("user", "question"), ("assistant", "answer"))
-        ]
         everything_sent = json.dumps(
             [model, generator.SYSTEM_PROMPT, item["question"], item.get("history"), sources]
         )
@@ -232,7 +238,9 @@ async def answer_questions(results: list[dict]) -> list[dict]:
             for attempt in (1, 2):
                 last_minute.append((time.monotonic(), tokens))
                 try:
-                    answer = await generator.generate_answer(item["question"], sources, history, model)
+                    answer = await generator.generate_answer(
+                        item["question"], sources, get_history(item), model
+                    )
                     break
                 except AppError as exc:
                     print(f"  Groq: {exc.detail}", flush=True)
