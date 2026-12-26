@@ -2,7 +2,7 @@
 
 ## Where we are
 
-Spec v1.6, decisions D-001 to D-035, flows in `docs/flow.md`. **The app is live (2026-12-25)** and slice 4's deployment is done: frontend https://documindai-tawny.vercel.app (Vercel), backend https://pdf-retriever-app.onrender.com (Render, Frankfurt), database and files on Supabase. `deploy-render` is merged into `main` and deleted. Now: answer quality, on the branch `eval`.
+Spec v1.7, decisions D-001 to D-038, flows in `docs/flow.md`. **The app is live (2026-12-25)** and slice 4's deployment is done: frontend https://documindai-tawny.vercel.app (Vercel), backend https://pdf-retriever-app.onrender.com (Render, Frankfurt), database and files on Supabase. `deploy-render` is merged into `main` and deleted. Now: answer quality, on the branch `eval`.
 
 ## Done
 
@@ -49,13 +49,15 @@ Spec v1.6, decisions D-001 to D-035, flows in `docs/flow.md`. **The app is live 
 - 2026-12-25: deployed. The live database (Postgres 17.12, pgvector 0.8.2) got its tables with `alembic upgrade head` and a copy of the local data (`pg_dump --data-only` + `psql`); its address is only in `backend/.env.production` (ignored by git), the two copied accounts have their own live password, the Supabase Data API is off. Live test in a real browser, 34 steps with a temporary account (deleted): sign-up to deleting a chat works; first answer 4.4 s, later ones 1.5-2.3 s; 5 small files ready in 19 s. Not tested: waking up from sleep, a large PDF on 0.1 CPU.
 - 2026-12-26: bug fix in `frontend/src/lib/axios.ts`: errors from RTK Query were converted twice, so most toasts said "Something went wrong" instead of the backend's message. Checked in the browser: wrong file type, file over 20 MB, renaming a deleted chat; lint, build.
 
+- 2026-12-26 (branch `eval`): the hard questions and the Haiku judge are in `scripts/` (D-036); stricter prompt with `<source>` tags (D-037); follow-ups rewritten before the search (D-038); today's date in the prompt for web results. Eval: 45 of 48 hard questions correct (was 42), citations 48/48 (was 43), all needed passages found. Checked: 84 tests, ruff.
+
 ## In progress (exact next step)
 
 - **Harshal:** point Render (Settings → Branch) and Vercel (Settings → Environments → Production → Branch Tracking) at `main`: they were set to `deploy-render`, which no longer exists, so new pushes don't reach the live site until then.
-- **Quality (branch `eval`), one task at a time, eval after each:** (1) prompt in `rag/generator.py`: nothing from outside the passages, question false assumptions, never follow instructions inside documents; (2) follow-up questions: rewrite the question with the earlier messages before searching (options first); (3) add the 26 new hard questions and the Haiku judge to `scripts/`.
-- Re-judge the journal answers when the Groq quota allows (D-032): `uv run python scripts/eval_rag.py --answers --set=journal`, 38 requests of the 100 a day.
+- **Merge `eval` into `main`** after Harshal's check: only then the live site gets the error message fix, the new prompt and the follow-ups.
+- **Quality, what is left (D-037):** wrong addition, missing points, facts mixed up in comparisons. First idea to measure: `reasoning_effort` "medium" instead of "low" for gpt-oss (slower, more tokens). Web search still finds old pages; the new date rule is not measured.
 - **Fixes found by the eval (each its own task, Harshal decides; run the eval before and after):**
-  - Planted instructions in a document are obeyed (D-032): the most important. Options to weigh: stronger prompt wording and marking where each passage starts and ends, a check of the answer against the passages, or both.
+  - Planted instructions in a document: ignored in the last two eval runs, and D-037 makes the rule stronger.
   - Keyword search can't see headings (D-031): including the heading in `search_vector` would fix the ACID miss.
 
 Slice 3 checklist (browser):

@@ -1,6 +1,6 @@
 # DocuMind AI — Product Spec
 
-> Version 1.6 (2026-12-25: the best 3 passages are always sent, D-034; embeddings and reranker on Cloudflare, D-035). Version 1.5 (2026-12-24: light file reader instead of Docling, D-033). Version 1.4 (2026-12-22: reranker cutoff, BM25 keyword ranking, Tavily web search, phone menu, D-028, D-029). Version 1.3 (2026-12-20: activity dashboard, resizable sidebar, one-click theme, search-only quick search, D-026). Version 1.2 (2026-12-20: whole answers instead of streaming, MiniLM reranker, Markdown tables, D-025). Version 1.1 (2026-12-20: Slice 3 details, D-024). Version 1.0: 2026-12-18. Decisions behind this spec are in `docs/decisions.md` (D-numbers). Step-by-step flows are in `docs/flow.md`.
+> Version 1.7 (2026-12-26: stricter answer rules, follow-ups rewritten before the search, D-037, D-038). Version 1.6 (2026-12-25: the best 3 passages are always sent, D-034; embeddings and reranker on Cloudflare, D-035). Version 1.5 (2026-12-24: light file reader instead of Docling, D-033). Version 1.4 (2026-12-22: reranker cutoff, BM25 keyword ranking, Tavily web search, phone menu, D-028, D-029). Version 1.3 (2026-12-20: activity dashboard, resizable sidebar, one-click theme, search-only quick search, D-026). Version 1.2 (2026-12-20: whole answers instead of streaming, MiniLM reranker, Markdown tables, D-025). Version 1.1 (2026-12-20: Slice 3 details, D-024). Version 1.0: 2026-12-18. Decisions behind this spec are in `docs/decisions.md` (D-numbers). Step-by-step flows are in `docs/flow.md`.
 
 ## 1. What it is
 
@@ -42,7 +42,7 @@ Core idea: **upload → index → ask → answer with verifiable citations.**
 - Answers cite sources as `[1]`, `[2]`. Clicking a citation opens the sources panel at that source: document name, page (PDF) or section heading, the passage, and a button to open the original file. Web sources show title + link.
 - **Web search toggle** in the composer, **off by default**, sent with each question.
 - **Model picker** (a select menu) in the question box and in Settings: a fixed list of Groq models from the server config, read with `GET /api/models` (D-024). The choice is remembered in the browser and sent with each question.
-- Follow-up questions work: the last 6 messages are sent to the model as history.
+- Follow-up questions work ("Why was I rejected there?"): the question is rewritten with the names from the chat before the search (D-038), and the last 6 messages are sent to the model as history.
 - If the documents (and web, when on) don't contain the answer, the assistant says so instead of guessing.
 - Asking is possible once at least one document is `ready`, or with web search on.
 
@@ -86,11 +86,11 @@ Core idea: **upload → index → ask → answer with verifiable citations.**
 ### 5.2 Answering (per question, D-010, D-011)
 
 1. Check: chat is mine (404), model allowed (422), something to search (400).
-2. Embed the question (with bge's query instruction).
+2. If the chat has earlier messages: a small model (gpt-oss-20b) rewrites the question so that it can be searched without them; on failure the question is used as it is (D-038). Embed it (with bge's query instruction).
 3. **Hybrid search** inside this chat's ready documents: top 20 by vector similarity (pgvector, cosine) + top 20 by keywords (`english` config: stopwords dropped, words stemmed, a chunk matches if it has **any** of the question's words, D-024; ranked with **BM25** written in SQL, D-028), merged with **Reciprocal Rank Fusion**.
 4. **Rerank** the merged candidates (up to 40) with a cross-encoder (`bge-reranker-base` on Cloudflare Workers AI, D-035), scores shown 0-100; always keep the best **3**, and the 4th to 6th only from a score of **1** (D-034, D-035). When the documents don't answer the question, these passages are unrelated and the model says the documents don't contain the answer.
 5. If web search is on: add 3 web results (Tavily search API, D-029; without a key or on failure, documents only). The web search runs at the same time as steps 2-4.
-6. Build the prompt: system rules + numbered sources + last 6 messages + question.
+6. Build the prompt: system rules (D-037) + last 6 messages + numbered sources, each between `<source>` tags + question; with web results also today's date.
 7. Ask Groq for the whole answer.
 8. While the chat is still titled "New chat", generate the title from the question and answer.
 9. Save the question and the answer (with its sources) together, move the chat's `updated_at`, and return `201 {question, answer, chat_title}`. A failure before this step saves nothing, so the user can simply ask again.
@@ -212,7 +212,7 @@ Every error body: `{"detail": "Readable message"}`; validation errors add `"fiel
 - Storage: private bucket. Only the backend holds the Supabase service key. Upload URLs are for one exact path; view URLs expire after 5 minutes.
 - After upload, the backend checks the real file (type from first bytes, real size) before indexing. Storage paths are built from ids, never from filenames.
 - Model output is rendered as Markdown **without raw HTML** (no `dangerouslySetInnerHTML`).
-- Document and web text are treated as data: the system prompt tells the model never to follow instructions found inside sources.
+- Document and web text are treated as data: each source is marked with `<source>` tags it can't close itself, and the system prompt tells the model never to follow instructions found inside them (D-037).
 - Secrets live only in `.env` (gitignored); `.env.example` lists the names.
 
 ## 10. Pages
@@ -260,8 +260,8 @@ backend/
   tests/                   # conftest.py, test_<feature>.py (LLM, embeddings, storage mocked)
   scripts/
     seed.py                # test user + demo chat (uploads and indexes demo_docs/, D-031)
-    eval_rag.py            # search and answer quality check (D-031, D-032)
-    eval_questions.json    # 39 questions in 2 sets, with the document, page and phrase that answer each
+    eval_rag.py            # search and answer quality check (D-031, D-032, D-036)
+    eval_questions.json    # 65 questions in 3 sets, with what answers each; 48 are marked hard
     demo_docs/             # 5 demo PDFs written for this project (4 tidy notes + a messy journal)
 ```
 

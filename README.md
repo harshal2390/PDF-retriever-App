@@ -72,8 +72,8 @@ Frontend: `VITE_API_BASE_URL`, the API's address ending in `/api` (default `http
 cd backend
 uv run pytest                               # uses the real database; every test is rolled back
 uv run ruff check .
-uv run python scripts/eval_rag.py           # search quality on 39 questions about the demo chat
-uv run python scripts/eval_rag.py --answers # also answers them and lets an LLM judge the answers
+uv run python scripts/eval_rag.py           # search quality on 65 questions about the demo chat
+uv run python scripts/eval_rag.py --answers # also answers the 48 hard ones; Claude Haiku judges (needs Claude Code)
 
 cd ../frontend
 npm run lint

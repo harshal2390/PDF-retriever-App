@@ -44,9 +44,9 @@ Wrong cases: too big → 413; wrong extension → 415; real content doesn't matc
 
 1. `QuestionBox` → `askQuestion` (RTK Query mutation) → `POST /api/chats/{id}/messages` `{question, model, web_search}`. The page shows the question at once with "Thinking…".
 2. Backend checks (`chats/service.py` `ask_question`): chat is mine (404), model is allowed (422), there is something to search (400).
-3. Embed the question → hybrid search (vector top 20 + keyword top 20 with the `english` config, any word → RRF) → rerank with bge-reranker-base → the best 3, up to 6 if they score at least 1. Embedding and reranking run on Cloudflare; busy → one more try, daily limit used up → 429 (`rag/retriever.py` `find_relevant_chunks`). Web on → + 3 web results, searched at the same time (at most 6 s, `rag/web_search.py` `search_web`).
+3. Chat has earlier messages → `write_search_question` rewrites the question with the names from the chat (gpt-oss-20b, ~0.4 s; failure → the question as it is, D-038). Embed it → hybrid search (vector top 20 + keyword top 20 with the `english` config, any word → RRF) → rerank with bge-reranker-base → the best 3, up to 6 if they score at least 1. Embedding and reranking run on Cloudflare; busy → one more try, daily limit used up → 429 (`rag/retriever.py` `find_relevant_chunks`). Web on → + 3 web results, searched at the same time (at most 6 s, `rag/web_search.py` `search_web`).
 4. Number the sources: documents first, then web.
-5. Prompt = system rules + sources + last 6 messages + question → Groq returns the whole answer (`rag/generator.py` `generate_answer`).
+5. Prompt = system rules + last 6 messages + sources in `<source>` tags + question (the user's own words) → Groq returns the whole answer (`rag/generator.py` `generate_answer`).
 6. Chat still called "New chat" → `generate_chat_title` (a failed title is only logged).
 7. Save the question and the answer with `sources` in one commit, move the chat's `updated_at` → `201 {question, answer, chat_title}`.
 8. The page adds both messages and the title to the cached chat (no reload); the sidebar list refreshes.

@@ -390,3 +390,35 @@ Format: problem, options, chosen, why, tradeoff, revisit if. Newest at the botto
   One question: ~0.12 s for its embedding, ~0.45 s (at most 0.94 s) for reranking.
 - Tradeoff I accept: the full text of every document now goes to Cloudflare; without internet, search doesn't work; the free daily limit is shared by all users. The answers were not judged again with the new reranker: that is part of the quality work after the deployment.
 - Revisit if: the daily limit is reached often, or Cloudflare removes one of the models (another embedding model means indexing every document again).
+
+## D-036: Harder eval questions, Claude Haiku as the judge (2026-12-26)
+
+- Problem: the eval of D-034 (26 new hard questions, Haiku as judge) lived only in temporary scripts, and the script in the repo spent half of Groq's 100 free requests a day on judging.
+- Chosen (Harshal): `eval_questions.json` gets a third set, `hard` (26 questions: two passages, adding up, false assumptions, typos, Hinglish, follow-ups), and 22 older questions are marked hard too. `eval_rag.py --answers` asks only these 48. Groq only writes the answers; Claude Haiku judges through the `claude` command and Harshal's own Claude account.
+- Answers are saved in `scripts/eval_answers.json` (not in git) and used again only if the prompt, the passages and the model are unchanged, so a run that hits a limit can be continued. A full run takes ~20 minutes (Groq allows 8,000 tokens a minute).
+- Tradeoff I accept: the judge needs Claude Code on the laptop.
+
+## D-037: Stricter answer rules, marked source borders (2026-12-26)
+
+- Problem: 8 of the 10 failed answers of D-034 had the right passages: the model added its own facts, left out points, mixed up who said what, believed a false assumption or cited the wrong passage. And a planted instruction in a document was obeyed in earlier runs (D-032).
+- Chosen (Harshal): new rules in `SYSTEM_PROMPT` (`rag/generator.py`): only facts from the sources, say what is missing, correct a false assumption first, include every point, keep people and events apart, never claim completeness, check each citation. Each source stands between `<source>` tags, which its own text can't close. With web results the prompt also gets today's date and asks to say how old the information is.
+- Eval, 48 hard questions, one run each. The new run measures D-035, D-037 and D-038 together:
+
+  | | before (MiniLM, old prompt, D-034) | now |
+  |---|---|---|
+  | correct | 42/48 | **45/48** |
+  | grounded | 42/48 | **45/48** |
+  | citations right | 43/48 | **48/48** |
+  | all three | 38/48 | **43/48** |
+  | every needed passage sent (`hard` set) | not measured the same way | 24/24 |
+
+- Still wrong: one addition error (500 + 2,350 + 640 + 120 = "2,610", right is 3,610); "On which date did Zentrix reject me?" is no longer believed, but the answer leaves out that it was a waitlist; one missing point of feedback; one mix-up of the interviewer's feedback and the user's own notes; one added sentence in a comparison.
+- Tradeoff I accept: ~350 more tokens per question. One run has some luck in it: a difference of one or two questions says little.
+
+## D-038: Follow-up questions are rewritten before the search (2026-12-26)
+
+- Problem: the search sees only the new question. "Why was I rejected there?" found the wrong company's passages.
+- Options: A) a small model rewrites the question with the names from the chat / B) add the previous question to the search text (free, but wrong when the topic changes).
+- Chosen: **A** (recommended in the plan Harshal approved). `write_search_question` in `rag/generator.py` with the title model (gpt-oss-20b), only when the chat has earlier messages. The documents and the web are searched with the rewritten question; the answer and the chat keep the user's own words.
+- Measured: ~0.4 s per follow-up. All 3 follow-ups of the eval get the needed passage (1 of 3 before) and a right answer; a new topic is left unchanged.
+- If the model fails or returns something that isn't a question, the search uses the question as it is.
