@@ -23,6 +23,9 @@ dist/
 # Local learning notes (not part of the product docs)
 docs/learning-notes.md
 
+# Answers saved by backend/scripts/eval_rag.py
+backend/scripts/eval_answers.json
+
 # Logs
 *.log
 npm-debug.log*

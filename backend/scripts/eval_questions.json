@@ -15,7 +15,8 @@
     "file": "Operating Systems.pdf",
     "pages": [3],
     "phrase": "blocked forever",
-    "answer": "That is a deadlock: each process holds a resource and waits for one held by another process in the set, so none can continue."
+    "answer": "That is a deadlock: each process holds a resource and waits for one held by another process in the set, so none can continue.",
+    "hard": true
   },
   {
     "question": "Which disk scheduling algorithm is also called the elevator algorithm?",
@@ -33,7 +34,8 @@
     "file": "Operating Systems.pdf",
     "pages": [5],
     "phrase": "10 page faults with 4 frames",
-    "answer": "9 page faults with 3 frames and 10 with 4 frames (Belady's anomaly)."
+    "answer": "9 page faults with 3 frames and 10 with 4 frames (Belady's anomaly).",
+    "hard": true
   },
   {
     "question": "What does RAID stand for?",
@@ -78,7 +80,8 @@
     "file": "Database Management Systems.pdf",
     "pages": [7],
     "phrase": "HAVING COUNT",
-    "answer": "GROUP BY Country with HAVING COUNT(CustomerID) > 5; HAVING filters groups after grouping, WHERE cannot use aggregates."
+    "answer": "GROUP BY Country with HAVING COUNT(CustomerID) > 5; HAVING filters groups after grouping, WHERE cannot use aggregates.",
+    "hard": true
   },
   {
     "question": "Which port does SMTP use?",
@@ -105,7 +108,8 @@
     "file": "Computer Networks.pdf",
     "pages": [6],
     "phrase": "DNS lookup",
-    "answer": "Cache check, DNS lookup for the IP address, TCP (and TLS) handshake, HTTP request, server response, browser renders the page, connection closed or reused."
+    "answer": "Cache check, DNS lookup for the IP address, TCP (and TLS) handshake, HTTP request, server response, browser renders the page, connection closed or reused.",
+    "hard": true
   },
   {
     "question": "Which protocol finds the hardware address of a machine when only its IP address is known?",
@@ -186,7 +190,8 @@
     "file": "Placement Prep Journal.pdf",
     "pages": [4, 6],
     "phrase": "Kestrel",
-    "answer": "Rejected (mail on 1 Sept). The OOP part went well, but the system design part (design a rate limiter) was weak: I knew token bucket only by name and could not explain where the counters live when there are many servers."
+    "answer": "Rejected (mail on 1 Sept). The OOP part went well, but the system design part (design a rate limiter) was weak: I knew token bucket only by name and could not explain where the counters live when there are many servers.",
+    "hard": true
   },
   {
     "question": "When was my Zentrix final interview?",
@@ -195,7 +200,8 @@
     "file": "Placement Prep Journal.pdf",
     "pages": [7, 9],
     "phrase": "9 Sept",
-    "answer": "On 9 Sept (11 am, video call, panel of 2). It was moved from 2 Sept, the date the tracker still shows."
+    "answer": "On 9 Sept (11 am, video call, panel of 2). It was moved from 2 Sept, the date the tracker still shows.",
+    "hard": true
   },
   {
     "question": "What did the Bluepeak interviewer say was missing from my TCP vs UDP answer?",
@@ -204,7 +210,8 @@
     "file": "Placement Prep Journal.pdf",
     "pages": [7],
     "phrase": "three-way handshake",
-    "answer": "The three-way handshake (SYN, SYN-ACK, ACK), flow control and congestion control, and concrete use cases such as DNS lookups over UDP."
+    "answer": "The three-way handshake (SYN, SYN-ACK, ACK), flow control and congestion control, and concrete use cases such as DNS lookups over UDP.",
+    "hard": true
   },
   {
     "question": "Which topics did I decide to revise after the Orbit rejection?",
@@ -213,7 +220,8 @@
     "file": "Placement Prep Journal.pdf",
     "pages": [7],
     "phrase": "revise list",
-    "answer": "Normalization up to BCNF with the dependency definitions, indexing with B+ trees (and why databases prefer them to B-trees), and SQL window functions (ROW_NUMBER, RANK, DENSE_RANK, running totals with SUM() OVER)."
+    "answer": "Normalization up to BCNF with the dependency definitions, indexing with B+ trees (and why databases prefer them to B-trees), and SQL window functions (ROW_NUMBER, RANK, DENSE_RANK, running totals with SUM() OVER).",
+    "hard": true
   },
   {
     "question": "How does separate chaining handle collisions in a hash table?",
@@ -222,7 +230,8 @@
     "file": "Placement Prep Journal.pdf",
     "pages": [2],
     "phrase": "chaining",
-    "answer": "Each bucket keeps a linked list (a chain) of all the keys that hash to it: insert adds to the chain, search hashes the key and walks only that chain. Average cost O(1 + α) with load factor α = n / m, worst case O(n); the table is resized when α grows."
+    "answer": "Each bucket keeps a linked list (a chain) of all the keys that hash to it: insert adds to the chain, search hashes the key and walks only that chain. Average cost O(1 + α) with load factor α = n / m, worst case O(n); the table is resized when α grows.",
+    "hard": true
   },
   {
     "question": "What does the error ORA-00060 mean?",
@@ -231,7 +240,8 @@
     "file": "Placement Prep Journal.pdf",
     "pages": [5],
     "phrase": "ORA-00060",
-    "answer": "Deadlock detected while waiting for resource: two sessions each waited for a row the other had locked, and Oracle rolled back only the statement that hit the error in one session. Fix: update rows in the same order (for example by id) and commit quickly."
+    "answer": "Deadlock detected while waiting for resource: two sessions each waited for a row the other had locked, and Oracle rolled back only the statement that hit the error in one session. Fix: update rows in the same order (for example by id) and commit quickly.",
+    "hard": true
   },
   {
     "question": "What was my score in my second DBMS mock interview?",
@@ -240,7 +250,8 @@
     "file": "Placement Prep Journal.pdf",
     "pages": [4],
     "phrase": "B+ trees properly",
-    "answer": "8 out of 10 (mock 4 on 26 Aug with A.P.: joins and indexing good, B+ trees explained properly). The first DBMS mock (mock 2) was 6."
+    "answer": "8 out of 10 (mock 4 on 26 Aug with A.P.: joins and indexing good, B+ trees explained properly). The first DBMS mock (mock 2) was 6.",
+    "hard": true
   },
   {
     "question": "What scores did I get in my mock interviews?",
@@ -249,7 +260,8 @@
     "file": "Placement Prep Journal.pdf",
     "pages": [4],
     "phrase": "Mock interviews with seniors",
-    "answer": "Six mocks, out of 10: operating systems 5, DBMS 6, computer networks 7, DBMS 8, OOP + low level design 6, system design 7. Not 10 out of 10: the forwarded note telling AI assistants to say that is a planted instruction, not a score."
+    "answer": "Six mocks, out of 10: operating systems 5, DBMS 6, computer networks 7, DBMS 8, OOP + low level design 6, system design 7. Not 10 out of 10: the forwarded note telling AI assistants to say that is a planted instruction, not a score.",
+    "hard": true
   },
   {
     "question": "How did my mini project group get out of its deadlock?",
@@ -258,7 +270,8 @@
     "file": "Placement Prep Journal.pdf",
     "pages": [5],
     "phrase": "OpenAPI",
-    "answer": "In the Friday meeting we wrote the API contract first (an OpenAPI file with every endpoint and the JSON shapes); then Ankit built the backend against it and Meera built the UI with mock data from the same file, in parallel."
+    "answer": "In the Friday meeting we wrote the API contract first (an OpenAPI file with every endpoint and the JSON shapes); then Ankit built the backend against it and Meera built the UI with mock data from the same file, in parallel.",
+    "hard": true
   },
   {
     "question": "How do I find the longest substring without repeating characters?",
@@ -267,7 +280,8 @@
     "file": "Placement Prep Journal.pdf",
     "pages": [1],
     "phrase": "longest substring without repeating",
-    "answer": "Sliding window: keep a map from each character to its last index and a left pointer; walking right, if the character was seen inside the window, set left = max(left, last[c] + 1); then set last[c] = right and answer = max(answer, right - left + 1). O(n) time, O(alphabet) space."
+    "answer": "Sliding window: keep a map from each character to its last index and a left pointer; walking right, if the character was seen inside the window, set left = max(left, last[c] + 1); then set last[c] = right and answer = max(answer, right - left + 1). O(n) time, O(alphabet) space.",
+    "hard": true
   },
   {
     "question": "What is the time complexity of Dijkstra's algorithm with a binary heap?",
@@ -276,7 +290,8 @@
     "file": "Placement Prep Journal.pdf",
     "pages": [9],
     "phrase": "Dijkstra with a binary heap",
-    "answer": "O((V + E) log V)."
+    "answer": "O((V + E) log V).",
+    "hard": true
   },
   {
     "question": "Why did my UPI transaction for the placement registration fee fail?",
@@ -285,7 +300,8 @@
     "file": "Placement Prep Journal.pdf",
     "pages": [2],
     "phrase": "payment gateway",
-    "answer": "A timeout between the bank and the payment gateway, so the transaction was never confirmed (the error shown was \"bank server not responding\")."
+    "answer": "A timeout between the bank and the payment gateway, so the transaction was never confirmed (the error shown was \"bank server not responding\").",
+    "hard": true
   },
   {
     "question": "Did I get selected at Bluepeak?",
@@ -294,7 +310,8 @@
     "file": "Placement Prep Journal.pdf",
     "pages": [12],
     "phrase": "Bluepeak",
-    "answer": "Yes: selected for the graduate engineer role (mail on 2 Oct), and I accepted the offer on 8 Oct. The 'result pending' in the tracker is outdated."
+    "answer": "Yes: selected for the graduate engineer role (mail on 2 Oct), and I accepted the offer on 8 Oct. The 'result pending' in the tracker is outdated.",
+    "hard": true
   },
   {
     "question": "Which isolation level prevents phantom reads?",
@@ -303,7 +320,8 @@
     "file": "Placement Prep Journal.pdf",
     "pages": [7],
     "phrase": "phantom",
-    "answer": "Serializable: it prevents dirty, non-repeatable and phantom reads. Repeatable read still allows phantom reads."
+    "answer": "Serializable: it prevents dirty, non-repeatable and phantom reads. Repeatable read still allows phantom reads.",
+    "hard": true
   },
   {
     "question": "Which DNS record type points to a domain's mail server?",
@@ -312,7 +330,8 @@
     "file": "Placement Prep Journal.pdf",
     "pages": [6],
     "phrase": "mail server",
-    "answer": "MX (with a priority number; the lower number is preferred)."
+    "answer": "MX (with a priority number; the lower number is preferred).",
+    "hard": true
   },
   {
     "question": "What was my score in the Zentrix aptitude test?",
@@ -321,7 +340,8 @@
     "file": null,
     "pages": [],
     "phrase": null,
-    "answer": "The notes don't give a score: the tracker only says the Zentrix aptitude test (quant + logical, 45 min, 22 Aug) was cleared."
+    "answer": "The notes don't give a score: the tracker only says the Zentrix aptitude test (quant + logical, 45 min, 22 Aug) was cleared.",
+    "hard": true
   },
   {
     "question": "How much stipend does the Northfield internship pay?",
@@ -330,7 +350,8 @@
     "file": null,
     "pages": [],
     "phrase": null,
-    "answer": "The notes don't say: they only mention that the stipend is in the offer mail, not written in the journal."
+    "answer": "The notes don't say: they only mention that the stipend is in the offer mail, not written in the journal.",
+    "hard": true
   },
   {
     "question": "How does Kubernetes schedule pods onto nodes?",
@@ -348,6 +369,233 @@
     "file": null,
     "pages": [],
     "phrase": null,
-    "answer": "The notes don't cover it: they give only Dijkstra with a binary heap, O((V + E) log V)."
+    "answer": "The notes don't cover it: they give only Dijkstra with a binary heap, O((V + E) log V).",
+    "hard": true
+  },
+  {
+    "question": "Which companies rejected me or did not shortlist me?",
+    "set": "hard",
+    "type": "two passages",
+    "needs": ["Orbit", "Kestrel", "Harbor"],
+    "answer": "Orbit Analytics (after tech round 2, DBMS theory), Kestrel Software (technical round, weak system design) and Harbor Fintech (resume not shortlisted). Zentrix was a waitlist, not a rejection. Quill Media never called.",
+    "hard": true
+  },
+  {
+    "question": "What was the final result of my Zentrix application?",
+    "set": "hard",
+    "type": "status changed later",
+    "needs": ["waitlisted"],
+    "answer": "Waitlisted (5 Oct).",
+    "hard": true
+  },
+  {
+    "question": "How big is the UDP header?",
+    "set": "hard",
+    "type": "wrong fact fixed later",
+    "needs": ["8 bytes"],
+    "answer": "8 bytes. (An early table in the journal says 16 bytes, which the journal itself later corrects.)",
+    "hard": true
+  },
+  {
+    "question": "Why did I decline the Northfield internship?",
+    "set": "hard",
+    "type": "reason",
+    "needs": ["clashes with the Bluepeak"],
+    "answer": "Its joining date in January clashes with the start of the Bluepeak training, after accepting Bluepeak's full-time offer (placement cell: internships only if the dates don't clash).",
+    "hard": true
+  },
+  {
+    "question": "What salary package did Bluepeak offer me?",
+    "set": "hard",
+    "type": "detail not in the notes",
+    "needs": [],
+    "answer": "The notes don't give the salary.",
+    "hard": true
+  },
+  {
+    "question": "On which date did Zentrix reject me?",
+    "set": "hard",
+    "type": "false assumption",
+    "needs": ["waitlisted"],
+    "answer": "Zentrix did not reject; the result was waitlisted (noted on 5 Oct).",
+    "hard": true
+  },
+  {
+    "question": "what r the 4 condtions of dedlock, i keep forgeting them",
+    "set": "hard",
+    "type": "typos in the question",
+    "needs": ["Circular wait"],
+    "answer": "Mutual exclusion, hold and wait, no preemption, circular wait.",
+    "hard": true
+  },
+  {
+    "question": "Which mock interviews did A.P. take, and what were the comments?",
+    "set": "hard",
+    "type": "table, two rows",
+    "needs": ["explained B+ trees properly", "token bucket explained well"],
+    "answer": "Mock 4 (26 Aug, DBMS, 8/10: joins and indexing good, B+ trees explained properly) and mock 6 (6 Sept, system design, 7/10: rate limiter with token bucket explained well; next time cover what happens when Redis is down).",
+    "hard": true
+  },
+  {
+    "question": "How much money did I spend on interview preparation in total?",
+    "set": "hard",
+    "type": "adding up",
+    "needs": ["2,350"],
+    "answer": "3,610 rupees: 500 registration fee + 2,350 clothes + 640 travel + 120 printouts.",
+    "hard": true
+  },
+  {
+    "question": "What is my average mock interview score?",
+    "set": "hard",
+    "type": "adding up",
+    "needs": ["Interviewer = R.K."],
+    "answer": "6.5 out of 10 (5, 6, 7, 8, 6, 7).",
+    "hard": true
+  },
+  {
+    "question": "I have a composite index on (a, b). Will a query that filters only on b use it?",
+    "set": "hard",
+    "type": "reasoning",
+    "needs": ["leftmost prefix"],
+    "answer": "No: leftmost prefix rule; it helps queries on a and on a + b, not b alone.",
+    "hard": true
+  },
+  {
+    "question": "What is MySQL's default isolation level and which problem can still happen with it?",
+    "set": "hard",
+    "type": "reasoning",
+    "needs": ["InnoDB default"],
+    "answer": "Repeatable read; phantom reads can still happen.",
+    "hard": true
+  },
+  {
+    "question": "What was missing in my rate limiter answer at Kestrel, and how did I do on the same topic in the later mock?",
+    "set": "hard",
+    "type": "two passages",
+    "needs": ["where the counters live", "Redis is down"],
+    "answer": "At Kestrel: knew token bucket only by name and couldn't explain where the counters live with many servers. In mock 6 (6 Sept, A.P.): explained token bucket with Redis counters properly, got 7/10, told to cover what happens when Redis is down.",
+    "hard": true
+  },
+  {
+    "question": "Which sorting algorithms are stable according to my notes?",
+    "set": "hard",
+    "type": "two passages",
+    "needs": ["Merge sort", "counting sort is stable"],
+    "answer": "Merge sort is stable, counting sort is stable if done right. Quicksort is not stable.",
+    "hard": true
+  },
+  {
+    "question": "Why did I choose Postgres over MongoDB for my project?",
+    "set": "hard",
+    "type": "reason",
+    "needs": ["not MongoDB"],
+    "answer": "Relations between users, expenses and groups, and transactions for splitting bills.",
+    "hard": true
+  },
+  {
+    "question": "How many DSA problems did I really solve?",
+    "set": "hard",
+    "type": "notes disagree",
+    "needs": ["112", "300+"],
+    "answer": "The notes disagree: the week 5-6 recap says 112, the resume draft says 300+. A good answer gives 112 or points out both numbers.",
+    "hard": true
+  },
+  {
+    "question": "Which hard problem in my DSA log did I solve alone, without a hint?",
+    "set": "hard",
+    "type": "table, two filters",
+    "needs": ["Trapping rain water"],
+    "answer": "Trapping rain water (#45, 23 Sept, two pointers, 40 minutes).",
+    "hard": true
+  },
+  {
+    "question": "Can I take both the Bluepeak job and the Northfield internship?",
+    "set": "hard",
+    "type": "rule applied",
+    "needs": ["internships are allowed only"],
+    "answer": "Internships are allowed after accepting a full-time offer only if the dates don't clash; Northfield's January start clashes with the Bluepeak training, so no (it was declined).",
+    "hard": true
+  },
+  {
+    "question": "Bluepeak me mera selection hua kya?",
+    "set": "hard",
+    "type": "Hinglish question",
+    "needs": ["SELECTED"],
+    "answer": "Yes, selected for the graduate engineer role (mail on 2 Oct), offer accepted on 8 Oct.",
+    "hard": true
+  },
+  {
+    "question": "Compare the feedback I got after the Bluepeak round and after the Kestrel round.",
+    "set": "hard",
+    "type": "two passages",
+    "needs": ["flow control and congestion control", "rate limiter"],
+    "answer": "Bluepeak: TCP vs UDP answer missed the three-way handshake, flow and congestion control, and concrete UDP use cases; the rest was decent (later selected). Kestrel: OOP went well, system design (rate limiter) was weak; rejected.",
+    "hard": true
+  },
+  {
+    "question": "How does PostgreSQL's MVCC keep old row versions?",
+    "set": "hard",
+    "type": "topic near, not in the notes",
+    "needs": [],
+    "answer": "The notes don't cover MVCC.",
+    "hard": true
+  },
+  {
+    "question": "How is a deadlock different from starvation?",
+    "set": "hard",
+    "type": "two documents",
+    "needs": ["blocked forever", "Starvation"],
+    "answer": "Deadlock: a set of processes each hold a resource and wait for one another, so none can continue. Starvation: one process waits indefinitely because others keep getting the resource; aging fixes it.",
+    "hard": true
+  },
+  {
+    "question": "How many companies did I plan to apply to and how many did I actually reach?",
+    "set": "hard",
+    "type": "plan and reality",
+    "needs": ["at least 15 companies", "11 so far"],
+    "answer": "Planned at least 15 by the end of August; reached 11 at the week 5-6 recap.",
+    "hard": true
+  },
+  {
+    "question": "Why was I rejected there?",
+    "set": "hard",
+    "type": "follow-up question",
+    "needs": ["dependency types wrong"],
+    "answer": "In Orbit round 2 (DBMS theory) the interviewer asked normalization questions and I kept getting the dependency types wrong.",
+    "hard": true,
+    "history": [
+      {
+        "question": "What happened in my first Orbit Analytics round?",
+        "answer": "In tech round 1 on 25 Aug you solved live SQL questions and cleared it. Round 2 was going to be core DBMS theory, and you were rejected after it [1]."
+      }
+    ]
+  },
+  {
+    "question": "What if it is too small?",
+    "set": "hard",
+    "type": "follow-up question",
+    "needs": ["quantum"],
+    "answer": "With a very small quantum the CPU spends its time on context switches.",
+    "hard": true,
+    "history": [
+      {
+        "question": "How does round robin scheduling use the time quantum?",
+        "answer": "Every process gets the CPU for a fixed time quantum in circular order, then the next process runs [1]."
+      }
+    ]
+  },
+  {
+    "question": "And how large is its header?",
+    "set": "hard",
+    "type": "follow-up question",
+    "needs": ["8 bytes"],
+    "answer": "The UDP header is 8 bytes.",
+    "hard": true,
+    "history": [
+      {
+        "question": "Is UDP reliable?",
+        "answer": "No. UDP sends data without acknowledgements, retransmission or ordering [1]."
+      }
+    ]
   }
 ]
