@@ -2,7 +2,7 @@
 
 ## Where we are
 
-Spec v1.6, decisions D-001 to D-035, flows in `docs/flow.md`. Slices 1-3 and the quality check (D-031, D-032) are merged to `main`. **Slice 4 (deployment) is on the branch `deploy-render`:** the light file reader (D-033), the best 3 passages always sent (D-034), the models on Cloudflare (D-035), `frontend/vercel.json` and the new README are committed. The code is ready to deploy; the accounts are not set up yet. Harshal's order: deploy first, then the answer quality. `deploy-render` is merged into `main` when the live app works.
+Spec v1.6, decisions D-001 to D-035, flows in `docs/flow.md`. **The app is live (2026-12-25)** and slice 4's deployment is done: frontend https://documindai-tawny.vercel.app (Vercel), backend https://pdf-retriever-app.onrender.com (Render, Frankfurt), database and files on Supabase. `deploy-render` is merged into `main` and deleted. Now: answer quality, on the branch `eval`.
 
 ## Done
 
@@ -46,15 +46,13 @@ Spec v1.6, decisions D-001 to D-035, flows in `docs/flow.md`. Slices 1-3 and the
 - 2026-12-25 (D-035): embeddings and reranker on Cloudflare Workers AI. Rewrote `rag/embeddings.py`; changed `rag/retriever.py`, `documents/ingest.py`, `main.py` (loads no models), `core/config.py`, `.env.example`, `pyproject.toml` + `uv.lock` (PyTorch, sentence-transformers and 36 packages they needed removed), `eval_rag.py`, `test_rag.py`, `test_documents.py`. Checked: 82 tests, ruff, eval (table in D-035), an install without the dev packages, real HTTP on port 8001 (uvicorn without reload, as on Render): PDF, DOCX, MD, TXT and a 200-page PDF reach `ready`, a broken PDF shows its message, two questions answered and cited, peak 254 MB; the test chat was deleted.
 - 2026-12-25: deployment files: `frontend/vercel.json` (every address opens the app), README rewritten, `frontend/.env.example` is no longer ignored by git. Checked: lint, build.
 
+- 2026-12-25: deployed. The live database (Postgres 17.12, pgvector 0.8.2) got its tables with `alembic upgrade head` and a copy of the local data (`pg_dump --data-only` + `psql`); its address is only in `backend/.env.production` (ignored by git), the two copied accounts have their own live password, the Supabase Data API is off. Live test in a real browser, 34 steps with a temporary account (deleted): sign-up to deleting a chat works; first answer 4.4 s, later ones 1.5-2.3 s; 5 small files ready in 19 s. Not tested: waking up from sleep, a large PDF on 0.1 CPU.
+- 2026-12-26: bug fix in `frontend/src/lib/axios.ts`: errors from RTK Query were converted twice, so most toasts said "Something went wrong" instead of the backend's message. Checked in the browser: wrong file type, file over 20 MB, renaming a deleted chat; lint, build.
+
 ## In progress (exact next step)
 
-- **Deploy, in this order:**
-  1. Done: `deploy-render` is pushed to GitHub (Render and Vercel deploy from there).
-  2. Done (2026-12-25): the live database is in the Supabase project that also stores the files (Postgres 17.12, pgvector 0.8.2). Its address is only in `backend/.env.production` (ignored by git). The tables were created from the laptop with `uv run alembic upgrade head`; a full test with a temporary user worked and was deleted. Then Harshal's choice: all local data was copied there with `pg_dump --data-only` and `psql` (2 users, 6 chats, 8 documents, 369 chunks, 36 messages; every table compared, login and all 8 files checked). The two copied accounts have a new password on the live database only (the seed's password is public in this repository). The Data API no longer returns rows (HTTP 503), and file uploads still work.
-  3. Done (2026-12-25): the backend runs on Render (Frankfurt, branch `deploy-render`): https://pdf-retriever-app.onrender.com/api/health. Checked live with a temporary chat: login 1.8 s, a 6-page PDF indexed in 9 s, first answer with the title 3.3 s, second answer 0.8 s, file opens, only `FRONTEND_URL` is allowed by CORS. Not measured: waking up from sleep, a large PDF on 0.1 CPU.
-  4. Frontend on Vercel: root `frontend`, `VITE_API_BASE_URL` = the Render address + `/api`; then `FRONTEND_URL` on Render = the Vercel address, no slash at the end.
-  5. Test the live app (register, upload, ask, open a cited page, reload a chat page), measure the speed on 0.1 CPU, then merge into `main` and point Render and Vercel at `main`.
-- **Then quality, one task at a time, eval after each:** (1) prompt in `rag/generator.py`: nothing from outside the passages, question false assumptions, never follow instructions inside documents; (2) follow-up questions: rewrite the question with the earlier messages before searching (options first); (3) add the 26 new hard questions and the Haiku judge to `scripts/`.
+- **Harshal:** point Render (Settings → Branch) and Vercel (Settings → Environments → Production → Branch Tracking) at `main`: they were set to `deploy-render`, which no longer exists, so new pushes don't reach the live site until then.
+- **Quality (branch `eval`), one task at a time, eval after each:** (1) prompt in `rag/generator.py`: nothing from outside the passages, question false assumptions, never follow instructions inside documents; (2) follow-up questions: rewrite the question with the earlier messages before searching (options first); (3) add the 26 new hard questions and the Haiku judge to `scripts/`.
 - Re-judge the journal answers when the Groq quota allows (D-032): `uv run python scripts/eval_rag.py --answers --set=journal`, 38 requests of the 100 a day.
 - **Fixes found by the eval (each its own task, Harshal decides; run the eval before and after):**
   - Planted instructions in a document are obeyed (D-032): the most important. Options to weigh: stronger prompt wording and marking where each passage starts and ends, a check of the answer against the passages, or both.
@@ -92,6 +90,7 @@ Rules: each slice works from UI to API to DB and is testable in the browser; fre
 
 ## Known issues / notes
 
+- Web search can answer with outdated facts: for "latest stable version of Python" Tavily returned three old pages and the answer was "3.12.x (as of 2024)" (seen live on 2026-12-25). The prompt doesn't tell the model today's date.
 - The local and the live database point to the same files in Supabase Storage: deleting a copied chat or document in one also deletes its file for the other (the text and the answers stay, "Open file" fails).
 - Cloudflare's free 10,000 neurons a day are shared by the laptop and the live app: indexing and questions stop until the next day when they are used up.
 - Indexing runs inside the API process (BackgroundTasks). Every `fastapi dev` reload restarts it, so a document that is indexing while you edit backend code becomes `failed` ("interrupted"); upload it again.
