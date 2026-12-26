@@ -92,7 +92,7 @@ async def ask_question(
     db: AsyncSession, user: User, chat_id: uuid.UUID, data: QuestionRequest
 ) -> AnswerResponse:
     """Answers one question (flow: docs/flow.md section 3):
-    check → search documents (and the web) → Groq writes the answer → save → title.
+    check → rewrite a follow-up → search documents (and the web) → Groq writes the answer → save → title.
 
     The question and the answer are saved together, only once the answer exists: if Groq
     fails (429 / 502), nothing is saved and the user can simply ask again.
@@ -119,14 +119,16 @@ async def ask_question(
         .limit(HISTORY_MESSAGES)
     )
     history = list(recent)[::-1]
+    search_question = await generator.write_search_question(data.question, history)
 
     # The web search takes a few seconds, so it runs at the same time as the document search.
     if data.web_search:
         chunks, web_results = await asyncio.gather(
-            retriever.find_relevant_chunks(db, chat.id, data.question), web_search.search_web(data.question)
+            retriever.find_relevant_chunks(db, chat.id, search_question),
+            web_search.search_web(search_question),
         )
     else:
-        chunks, web_results = await retriever.find_relevant_chunks(db, chat.id, data.question), []
+        chunks, web_results = await retriever.find_relevant_chunks(db, chat.id, search_question), []
 
     # Numbered once, here: the prompt, the [n] citations and the sources panel all use these
     # numbers. Stored with the answer as a snapshot (still readable after a document is deleted).
