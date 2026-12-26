@@ -36,8 +36,13 @@ interface ErrorBody {
   fields?: Record<string, string>;
 }
 
-/** Converts anything axios throws into an ApiError. */
+/** Converts anything a request throws into an ApiError. */
 export function toApiError(error: unknown): ApiError {
+  // RTK Query's errors were already converted in app/api.ts. Converting them again would
+  // replace the backend's message with the general one below.
+  if (typeof error === 'object' && error !== null && 'fieldErrors' in error) {
+    return error as ApiError;
+  }
   if (!isAxiosError<ErrorBody>(error)) {
     return { message: 'Something went wrong. Please try again.', fieldErrors: {} };
   }
