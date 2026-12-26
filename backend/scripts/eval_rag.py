@@ -225,7 +225,7 @@ async def answer_questions(results: list[dict]) -> list[dict]:
         )
         key = hashlib.sha256(everything_sent.encode()).hexdigest()
         if key not in saved:
-            tokens = 1300 + sum(len(source["content"]) + 80 for source in sources) // 4  # a rough count
+            tokens = 1700 + sum(len(source["content"]) + 80 for source in sources) // 4  # a rough count
             while last_minute and sum(count for _, count in last_minute) + tokens > TOKENS_PER_MINUTE:
                 await asyncio.sleep(1)
                 last_minute = [call for call in last_minute if time.monotonic() - call[0] < 61]
